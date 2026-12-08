@@ -1,0 +1,61 @@
+import SwiftUI
+
+@main
+struct DayBoardApp: App {
+    @State private var auth = AuthStore()
+    @State private var store = DataStore()
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environment(auth)
+                .environment(store)
+                .task { await auth.start() }
+                .onOpenURL { auth.handle($0) }
+        }
+    }
+}
+
+/// Decides what to show: the launch animation, the first-run walkthrough, sign-in, or the app.
+struct RootView: View {
+    @Environment(AuthStore.self) private var auth
+    @AppStorage("hasOnboarded") private var hasOnboarded = false
+    @AppStorage("appearance") private var appearance = Appearance.system
+    @State private var launchFinished = false
+
+    var body: some View {
+        ZStack {
+            Group {
+                switch auth.state {
+                case .loading:
+                    Color.launchBackground.ignoresSafeArea()
+                case .signedOut:
+                    if hasOnboarded {
+                        AuthView()
+                            .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
+                    } else {
+                        OnboardingView { withAnimation(.smooth(duration: 0.5)) { hasOnboarded = true } }
+                            .transition(.opacity)
+                    }
+                case .guest, .signedIn:
+                    MainTabView()
+                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                }
+            }
+            .opacity(launchFinished ? 1 : 0)
+            .scaleEffect(launchFinished ? 1 : 0.94)
+
+            if !launchFinished {
+                LaunchView { finish() }
+                    .transition(.opacity)
+                    .zIndex(1)
+            }
+        }
+        .animation(.smooth(duration: 0.45), value: auth.state)
+        .preferredColorScheme(appearance.scheme)
+    }
+
+    private func finish() {
+        withAnimation(.spring(response: 0.6, dampingFraction: 0.85)) { launchFinished = true }
+    }
+}

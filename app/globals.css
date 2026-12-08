@@ -1,0 +1,627 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where([data-theme="night"], [data-theme="night"] *));
+
+/* ------------------------------------------------------------------
+   DayBoard 2.0 design tokens.
+   Every colour in the app comes from here. Components never use raw hex.
+   ------------------------------------------------------------------ */
+:root {
+  --bg: #f4f3ee;
+  --surface: #ffffff;
+  --surface-2: #fbfaf7;
+  --ink: #14161c;
+  --ink-2: #565b69;
+  --ink-3: #8a8f9c;
+  --line: #e7e5de;
+  --track: #eceae3;
+
+  /* The default accent is black and white. */
+  --accent: #14161c;
+  --accent-strong: #000000;
+  --accent-soft: #ebeae4;
+  --accent-line: #d6d4cc;
+  --on-accent: #ffffff;
+  --hero-from: #14161c;
+  --hero-to: #4a4d57;
+
+  --teal: #0b8f80;
+  --teal-soft: #ddf5f1;
+  --blue: #2470d8;
+  --blue-soft: #e0edfd;
+  --amber: #b8730a;
+  --amber-soft: #fcefd3;
+  --rose: #d13a60;
+  --rose-soft: #fce3ea;
+  --green: #25874a;
+  --green-soft: #e0f4e7;
+
+  --shadow-card: 0 1px 2px rgb(20 22 28 / 0.03), 0 10px 26px -18px rgb(20 22 28 / 0.16);
+  --shadow-pop: 0 24px 60px -20px rgb(20 22 28 / 0.35);
+  --radius-card: 18px;
+}
+
+:root[data-theme="night"] {
+  --bg: #0f1116;
+  --surface: #181b22;
+  --surface-2: #13161c;
+  --ink: #f2f3f5;
+  --ink-2: #a9aebb;
+  --ink-3: #7a8090;
+  --line: #2a2e38;
+  --track: #272b35;
+
+  --accent: #f2f3f5;
+  --accent-strong: #ffffff;
+  --accent-soft: #272b35;
+  --accent-line: #3a3f4b;
+  --on-accent: #0f1116;
+  --hero-from: #2a2e38;
+  --hero-to: #4a4f5c;
+
+  --teal: #3fc7b6;
+  --teal-soft: #123330;
+  --blue: #6aa5f5;
+  --blue-soft: #152a45;
+  --amber: #f0b146;
+  --amber-soft: #3a2c10;
+  --rose: #ff7a9a;
+  --rose-soft: #40161f;
+  --green: #5dd48a;
+  --green-soft: #13321f;
+
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-pop: 0 24px 60px -20px rgb(0 0 0 / 0.7);
+}
+
+/* Accent choices (Settings > Appearance). The default is black and white. */
+:root[data-accent="violet"] { --accent: #5b4bf5; --accent-strong: #4b3be8; --accent-soft: #eceaff; --accent-line: #ddd8ff; --on-accent: #ffffff; --hero-from: #4b3be8; --hero-to: #a268f5; }
+:root[data-theme="night"][data-accent="violet"] { --accent: #8f7cff; --accent-strong: #7b66ff; --accent-soft: #26224a; --accent-line: #3a3470; --on-accent: #ffffff; --hero-from: #4b3be8; --hero-to: #8a5cf6; }
+:root[data-accent="teal"] { --accent: #0b8f80; --accent-strong: #087567; --accent-soft: #ddf5f1; --accent-line: #b9e8e1; --hero-from: #087567; --hero-to: #2bb6a3; }
+:root[data-accent="blue"] { --accent: #2470d8; --accent-strong: #1b5cb8; --accent-soft: #e0edfd; --accent-line: #bcd6fa; --hero-from: #1b5cb8; --hero-to: #4f9bf5; }
+:root[data-accent="rose"] { --accent: #d13a60; --accent-strong: #b52c50; --accent-soft: #fce3ea; --accent-line: #f6c2cf; --hero-from: #b52c50; --hero-to: #f0708f; }
+:root[data-accent="amber"] { --accent: #b8730a; --accent-strong: #975e05; --accent-soft: #fcefd3; --accent-line: #f3dba6; --hero-from: #975e05; --hero-to: #dc9a2c; }
+:root[data-theme="night"][data-accent="teal"] { --accent: #3fc7b6; --accent-strong: #2fb3a2; --accent-soft: #123330; --accent-line: #1d4d48; --on-accent: #06211e; }
+:root[data-theme="night"][data-accent="blue"] { --accent: #6aa5f5; --accent-strong: #5494ea; --accent-soft: #152a45; --accent-line: #214068; --on-accent: #07182c; }
+:root[data-theme="night"][data-accent="rose"] { --accent: #ff7a9a; --accent-strong: #f56687; --accent-soft: #40161f; --accent-line: #5e2330; --on-accent: #2b0810; }
+:root[data-theme="night"][data-accent="amber"] { --accent: #f0b146; --accent-strong: #e2a133; --accent-soft: #3a2c10; --accent-line: #57431a; --on-accent: #241803; }
+
+/* More accent colours. */
+:root[data-accent="green"] { --accent: #25874a; --accent-strong: #1d6e3c; --accent-soft: #e0f4e7; --accent-line: #bfe6cc; --hero-from: #1d6e3c; --hero-to: #4cb875; }
+:root[data-accent="orange"] { --accent: #e2620f; --accent-strong: #c2520a; --accent-soft: #fdeadb; --accent-line: #f8cba8; --hero-from: #c2520a; --hero-to: #f59a4c; }
+:root[data-accent="pink"] { --accent: #d03c9b; --accent-strong: #b02f82; --accent-soft: #fbe3f2; --accent-line: #f3c0e1; --hero-from: #b02f82; --hero-to: #ec7fc4; }
+:root[data-theme="night"][data-accent="green"] { --accent: #5dd48a; --accent-strong: #4bc278; --accent-soft: #13321f; --accent-line: #1f4d31; --on-accent: #062012; }
+:root[data-theme="night"][data-accent="orange"] { --accent: #ff9a52; --accent-strong: #f5873a; --accent-soft: #3d2312; --accent-line: #5c351b; --on-accent: #2a1405; }
+:root[data-theme="night"][data-accent="pink"] { --accent: #f584cd; --accent-strong: #ec6dbf; --accent-soft: #3d1530; --accent-line: #5c2148; --on-accent: #2b0820; }
+
+/* Typefaces. The font files are loaded by next/font in app/layout.tsx. */
+:root { --app-font: var(--font-inter), "Segoe UI Variable Text", "Segoe UI", ui-sans-serif, system-ui, -apple-system, sans-serif; }
+:root[data-font="friendly"] { --app-font: var(--font-nunito), ui-rounded, "Segoe UI", system-ui, sans-serif; }
+:root[data-font="classic"] { --app-font: var(--font-lora), Georgia, "Times New Roman", serif; }
+:root[data-font="mono"] { --app-font: var(--font-jbmono), ui-monospace, "Cascadia Mono", Consolas, monospace; }
+
+:root[data-text="small"] { font-size: 15px; }
+:root[data-text="large"] { font-size: 17.5px; }
+:root[data-text="xlarge"] { font-size: 19px; }
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-line: var(--line);
+  --color-track: var(--track);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-line: var(--accent-line);
+  --color-on-accent: var(--on-accent);
+  --color-teal: var(--teal);
+  --color-teal-soft: var(--teal-soft);
+  --color-blue: var(--blue);
+  --color-blue-soft: var(--blue-soft);
+  --color-amber: var(--amber);
+  --color-amber-soft: var(--amber-soft);
+  --color-rose: var(--rose);
+  --color-rose-soft: var(--rose-soft);
+  --color-green: var(--green);
+  --color-green-soft: var(--green-soft);
+  --font-sans: var(--app-font);
+  --shadow-card: var(--shadow-card);
+  --shadow-pop: var(--shadow-pop);
+  --radius-card: var(--radius-card);
+}
+
+/* Element defaults live in the base layer so utility classes can always override them. */
+@layer base {
+  /* Grid children may shrink below their content width, so long rows truncate instead of overflowing on phones. */
+  :where(.grid) > * {
+    min-width: 0;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body {
+    min-height: 100%;
+    background: var(--bg);
+    color: var(--ink);
+  }
+
+  body {
+    margin: 0;
+    font-family: var(--app-font);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 8px;
+  }
+}
+
+.hero-gradient {
+  background: linear-gradient(120deg, var(--hero-from), var(--hero-to));
+}
+
+.ai-surface {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent-soft) 70%, var(--surface)), var(--surface));
+  border-color: var(--accent-line);
+}
+
+.thin-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+.thin-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.thin-scrollbar::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: 999px;
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* Keeps content below the phone's status bar (clock, signal, battery) in the Android app and installed PWAs.
+   It is 0 in a normal browser tab, so the website is unchanged. */
+.safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+.line-clamp-2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+@keyframes db-pop {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes db-wave {
+  0%, 100% { transform: scaleY(0.35); }
+  50% { transform: scaleY(1); }
+}
+
+.animate-pop {
+  animation: db-pop 160ms ease-out;
+}
+
+.voice-bar {
+  animation: db-wave 900ms ease-in-out infinite;
+  transform-origin: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-pop,
+  .voice-bar {
+    animation: none;
+  }
+}
+
+/* ------------------------------------------------------------------
+   Android app launch intro (see components/launch-intro.tsx).
+   Hidden unless the <head> script marks this launch with data-launch.
+   ------------------------------------------------------------------ */
+.launch-intro {
+  display: none;
+}
+
+[data-launch] .launch-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: #0d0d0f;
+  animation: db-intro-out 420ms ease-in 1150ms forwards;
+}
+
+.launch-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+
+.launch-logo {
+  width: 112px;
+  height: 112px;
+  overflow: visible;
+}
+
+.launch-row {
+  fill: #fff;
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+  animation: db-intro-row 360ms cubic-bezier(0.2, 0.9, 0.3, 1.3) forwards;
+}
+
+.launch-arc {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 8;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: db-intro-draw 520ms cubic-bezier(0.6, 0, 0.2, 1) 380ms forwards;
+}
+
+.launch-name {
+  color: #fff;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  opacity: 0;
+  animation: db-pop 360ms ease-out 760ms forwards;
+}
+
+@keyframes db-intro-row {
+  from { opacity: 0; transform: scale(0.3); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes db-intro-draw {
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes db-intro-out {
+  to { opacity: 0; visibility: hidden; pointer-events: none; }
+}
+
+/* ------------------------------------------------------------------
+   First-run onboarding (components/welcome-page.tsx). Always dark, so it
+   continues the splash screen and launch intro.
+   ------------------------------------------------------------------ */
+.ob-root {
+  background: #0b0b0f;
+  color-scheme: dark;
+}
+
+.ob-aurora {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ob-blob {
+  position: absolute;
+  width: 70vmax;
+  height: 70vmax;
+  border-radius: 50%;
+  filter: blur(80px);
+  opacity: 0.32;
+  animation: ob-drift 18s ease-in-out infinite alternate;
+}
+.ob-blob-1 { background: #ffffff; top: -30vmax; left: -25vmax; opacity: 0.1; }
+.ob-blob-2 { background: #9a9aa3; bottom: -35vmax; right: -30vmax; animation-delay: -6s; opacity: 0.12; }
+.ob-blob-3 { background: #ffffff; top: 30%; left: 40%; width: 40vmax; height: 40vmax; animation-delay: -12s; opacity: 0.05; }
+
+@keyframes ob-drift {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(6vmax, 4vmax, 0) scale(1.15); }
+}
+
+.ob-track {
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.ob-track::-webkit-scrollbar {
+  display: none;
+}
+
+.ob-glass {
+  border: 1px solid rgb(255 255 255 / 0.1);
+  background: rgb(255 255 255 / 0.06);
+  border-radius: 18px;
+  backdrop-filter: blur(14px);
+  box-shadow: 0 10px 40px -12px rgb(0 0 0 / 0.6), inset 0 1px 0 rgb(255 255 255 / 0.06);
+}
+
+.ob-hero-card {
+  border-radius: 20px;
+  background: linear-gradient(135deg, #3a3a42, #1d1d23 60%, #121216);
+  border: 1px solid rgb(255 255 255 / 0.14);
+  box-shadow: 0 20px 50px -18px rgb(0 0 0 / 0.8), inset 0 1px 0 rgb(255 255 255 / 0.1);
+}
+
+.ob-cta {
+  background: #fff;
+  color: #0b0b0f;
+  box-shadow: 0 12px 36px -10px rgb(255 255 255 / 0.3);
+  transition: transform 120ms ease;
+}
+.ob-cta:active { transform: scale(0.98); }
+
+.ob-logo-tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 136px;
+  height: 136px;
+  border-radius: 36px;
+  background: linear-gradient(160deg, #1c1c24, #0d0d12);
+  border: 1px solid rgb(255 255 255 / 0.12);
+  box-shadow: 0 30px 60px -20px rgb(0 0 0 / 0.8), inset 0 1px 0 rgb(255 255 255 / 0.12);
+}
+
+.ob-halo {
+  position: absolute;
+  width: 230px;
+  height: 230px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(255 255 255 / 0.16), transparent 65%);
+  animation: ob-breathe 3.2s ease-in-out infinite;
+}
+.ob-halo-strong { width: 280px; height: 280px; background: radial-gradient(circle, rgb(255 255 255 / 0.22), rgb(255 255 255 / 0.06) 45%, transparent 70%); }
+
+.ob-ring {
+  position: absolute;
+  border-radius: 50%;
+  border: 1px solid rgb(255 255 255 / 0.12);
+}
+.ob-ring-1 { width: 220px; height: 220px; animation: ob-spin 24s linear infinite; border-top-color: rgb(255 255 255 / 0.7); }
+.ob-ring-2 { width: 300px; height: 300px; animation: ob-spin 36s linear infinite reverse; border-bottom-color: rgb(255 255 255 / 0.4); }
+
+@keyframes ob-spin { to { transform: rotate(360deg); } }
+@keyframes ob-breathe { 50% { transform: scale(1.12); opacity: 0.75; } }
+
+.ob-chip {
+  position: absolute;
+  padding: 7px 13px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  backdrop-filter: blur(10px);
+  border: 1px solid rgb(255 255 255 / 0.12);
+}
+.ob-chip-a { background: rgb(255 255 255 / 0.12); color: #ffffff; }
+.ob-chip-b { background: rgb(255 255 255 / 0.05); color: #c9c9cf; }
+
+.ob-float-in {
+  opacity: 0;
+  animation: ob-float-in 600ms cubic-bezier(0.2, 0.9, 0.3, 1.2) forwards, ob-bob 4s ease-in-out 900ms infinite;
+}
+@keyframes ob-float-in {
+  from { opacity: 0; transform: translateY(16px) scale(0.8); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ob-bob { 50% { translate: 0 -6px; } }
+
+.ob-pop {
+  opacity: 0;
+  animation: ob-pop 600ms cubic-bezier(0.2, 0.9, 0.3, 1.25) forwards;
+}
+@keyframes ob-pop {
+  from { opacity: 0; transform: scale(0.85); }
+  to { opacity: 1; transform: none; }
+}
+
+.ob-rise {
+  opacity: 0;
+  animation: db-pop 520ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
+.ob-drop {
+  opacity: 0;
+  animation: ob-drop 520ms cubic-bezier(0.2, 0.9, 0.3, 1.2) forwards;
+}
+@keyframes ob-drop {
+  from { opacity: 0; transform: translateY(-14px) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+
+.ob-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1.1em;
+  margin-left: 2px;
+  vertical-align: -0.18em;
+  background: #ffffff;
+  animation: ob-blink 1s steps(1) infinite;
+}
+@keyframes ob-blink { 50% { opacity: 0; } }
+
+.ob-slide-in {
+  opacity: 0;
+  animation: ob-slide-in 480ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+@keyframes ob-slide-in {
+  from { opacity: 0; transform: translateX(28px); }
+  to { opacity: 1; transform: none; }
+}
+
+.ob-progress {
+  width: 0;
+  animation: ob-fill 2.4s cubic-bezier(0.3, 0, 0.2, 1) 400ms forwards;
+}
+@keyframes ob-fill { to { width: 72%; } }
+
+.ob-notify {
+  opacity: 0;
+  animation: ob-notify 700ms cubic-bezier(0.2, 0.9, 0.3, 1.2) 150ms forwards;
+}
+@keyframes ob-notify {
+  from { opacity: 0; transform: translateY(-60px) scale(0.95); }
+  to { opacity: 1; transform: none; }
+}
+
+.ob-ring-bell { animation: ob-shake 900ms ease-in-out 800ms 2; transform-origin: top center; }
+@keyframes ob-shake {
+  20% { transform: rotate(18deg); }
+  40% { transform: rotate(-16deg); }
+  60% { transform: rotate(10deg); }
+  80% { transform: rotate(-6deg); }
+}
+
+.ob-focus-ring {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: ob-focus 2.2s cubic-bezier(0.4, 0, 0.2, 1) 600ms forwards;
+}
+@keyframes ob-focus { to { stroke-dashoffset: 30; } }
+
+.ob-flame { animation: ob-breathe 1.8s ease-in-out infinite; }
+
+.ob-orbit {
+  position: absolute;
+  width: 250px;
+  height: 250px;
+  animation: ob-spin 10s linear infinite;
+}
+.ob-orbit-dot {
+  position: absolute;
+  top: -18px;
+  left: calc(50% - 18px);
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  color: #fff;
+  background: rgb(255 255 255 / 0.1);
+  border: 1px solid rgb(255 255 255 / 0.16);
+  backdrop-filter: blur(8px);
+  animation: ob-spin 10s linear infinite reverse;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ob-blob, .ob-ring-1, .ob-ring-2, .ob-halo, .ob-orbit, .ob-orbit-dot, .ob-flame, .ob-ring-bell, .ob-caret {
+    animation: none;
+  }
+  .ob-float-in, .ob-pop, .ob-rise, .ob-drop, .ob-slide-in, .ob-notify {
+    opacity: 1;
+    animation: none;
+  }
+  .ob-progress { width: 72%; animation: none; }
+  .ob-focus-ring { stroke-dashoffset: 30; animation: none; }
+}
+
+/* ------------------------------------------------------------------
+   Personalisation that cannot be expressed as tokens.
+   These rules sit outside the cascade layers on purpose so they win
+   over utility classes.
+   ------------------------------------------------------------------ */
+
+/* Compact layout: tighter cards, rows and gaps. */
+:root[data-density="compact"] .db-card { padding: 0.8rem 0.95rem; }
+:root[data-density="compact"] .db-row { padding-block: 0.5rem; }
+:root[data-density="compact"] main .gap-5 { gap: 0.75rem; }
+:root[data-density="compact"] main .mb-5 { margin-bottom: 0.75rem; }
+
+/* Page backgrounds. */
+:root[data-backdrop="dots"] body {
+  background: radial-gradient(color-mix(in srgb, var(--ink) 13%, transparent) 1.1px, transparent 1.6px) 0 0 / 22px 22px, var(--bg);
+  background-attachment: fixed;
+}
+:root[data-backdrop="grid"] body {
+  background:
+    linear-gradient(color-mix(in srgb, var(--ink) 6%, transparent) 1px, transparent 1px) 0 0 / 28px 28px,
+    linear-gradient(90deg, color-mix(in srgb, var(--ink) 6%, transparent) 1px, transparent 1px) 0 0 / 28px 28px,
+    var(--bg);
+  background-attachment: fixed;
+}
+:root[data-backdrop="aurora"] body {
+  background:
+    radial-gradient(60% 50% at 8% 0%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%),
+    radial-gradient(50% 45% at 95% 8%, color-mix(in srgb, var(--teal) 18%, transparent), transparent 70%),
+    radial-gradient(55% 50% at 60% 100%, color-mix(in srgb, var(--rose) 12%, transparent), transparent 70%),
+    var(--bg);
+  background-attachment: fixed;
+}
+:root[data-backdrop="sunset"] body {
+  background:
+    radial-gradient(70% 55% at 0% 0%, color-mix(in srgb, #ff9a52 26%, transparent), transparent 70%),
+    radial-gradient(60% 55% at 100% 100%, color-mix(in srgb, #e0476b 20%, transparent), transparent 70%),
+    var(--bg);
+  background-attachment: fixed;
+}
+:root[data-backdrop="ocean"] body {
+  background:
+    radial-gradient(70% 55% at 100% 0%, color-mix(in srgb, #2470d8 22%, transparent), transparent 70%),
+    radial-gradient(60% 55% at 0% 100%, color-mix(in srgb, #2bc0c9 20%, transparent), transparent 70%),
+    var(--bg);
+  background-attachment: fixed;
+}
+/* A photo of the person's choice, softened so text stays readable. */
+:root[data-backdrop="wallpaper"] body {
+  background:
+    linear-gradient(color-mix(in srgb, var(--bg) 72%, transparent), color-mix(in srgb, var(--bg) 82%, transparent)),
+    var(--wallpaper, none) center / cover no-repeat,
+    var(--bg);
+  background-attachment: fixed;
+}
+
+/* Celebration when something is finished. */
+@keyframes db-confetti {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg); opacity: 1; }
+  100% { transform: translate3d(var(--dx), 105vh, 0) rotate(var(--spin)); opacity: 0.9; }
+}
+.confetti-piece {
+  position: absolute;
+  top: -12px;
+  width: 9px;
+  height: 14px;
+  border-radius: 2px;
+  animation: db-confetti var(--fall) cubic-bezier(0.2, 0.6, 0.4, 1) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .confetti-piece { display: none; }
+}
