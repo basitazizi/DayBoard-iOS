@@ -116,6 +116,12 @@ struct TodayView: View {
             .navigationSubtitle(subtitle)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button("Customize", systemImage: "paintpalette") {
+                        Haptics.tap()
+                        customizing = true
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button("Search", systemImage: "magnifyingglass") {
                         Haptics.tap()
                         searching = true
@@ -184,7 +190,7 @@ struct EmptyCard: View {
 
 extension WidgetSlot.Kind {
     /// Small cards pair up side by side (web `WIDGETS[id].small`).
-    var small: Bool { [.habits, .focus, .countdown, .quote].contains(self) }
+    var small: Bool { [.focus, .countdown, .quote].contains(self) }
 }
 
 /// One widget, by id. Same ids, content and actions as the web dashboard.
@@ -195,6 +201,7 @@ struct TodayWidget: View {
     let kind: WidgetSlot.Kind
     var onCustomize: () -> Void = {}
     var onOpen: (AgendaEntry) -> Void = { _ in }
+    @State private var showAllPlan = false
 
     var body: some View {
         switch kind {
@@ -216,50 +223,94 @@ struct TodayWidget: View {
     private var upNext: some View {
         let next = store.upNext()
         let empty = store.tasks.isEmpty && store.events.isEmpty && store.courses.isEmpty && store.assignments.isEmpty && store.exams.isEmpty && store.habits.isEmpty
-        return HStack(alignment: .center, spacing: 14) {
-            VStack(alignment: .leading, spacing: 8) {
-                if let next {
-                    Text(next.happeningNow ? "HAPPENING NOW" : next.tomorrow ? "UP NEXT · TOMORROW" : "UP NEXT · STARTS IN \(next.countdown.uppercased())")
-                        .font(.caption.weight(.bold)).tracking(0.8).opacity(0.78)
-                    Text(next.entry.title).font(.title.bold()).lineLimit(2).minimumScaleFactor(0.8)
-                    Text([next.entry.timeText, next.entry.detail].filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.body).opacity(0.88).lineLimit(1)
-                    HStack(spacing: 10) {
-                        heroButton("Start focus", icon: "timer", solid: true) {
-                            if case let .event(event) = next.entry.source { router.focusTaskID = event.linkedTaskId }
-                            router.open(.focus)
+        let today = store.agenda(on: DayKey.today)
+        let doneCount = today.filter(\.done).count
+        // What comes after the next thing today, so the whole afternoon reads at a glance.
+        let later: [AgendaEntry] = {
+            guard let next, !next.tomorrow, let start = next.entry.start else { return [] }
+            return Array(today.filter { ($0.start ?? -1) > start && !$0.done && $0.id != next.entry.id }.prefix(2))
+        }()
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 14) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Text(heroLabel(next, empty: empty))
+                            .font(.caption.weight(.bold)).tracking(0.8).opacity(0.82)
+                        Spacer(minLength: 0)
+                        if !today.isEmpty {
+                            Text("\(doneCount) of \(today.count) done")
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 10)
+                                .frame(height: 24)
+                                .background(Color.black.opacity(0.18), in: .capsule)
+                                .contentTransition(.numericText())
                         }
-                        heroButton("Open calendar", icon: nil, solid: false) { router.tab = .calendar }
                     }
-                    .padding(.top, 8)
+                    if let next {
+                        Text(next.entry.title).font(.title.bold()).lineLimit(2).minimumScaleFactor(0.8)
+                        Text([next.entry.timeText, next.entry.detail].filter { !$0.isEmpty }.joined(separator: " · "))
+                            .font(.body).opacity(0.88).lineLimit(1)
+                    } else {
+                        Text(empty ? "Tell me what's on your plate" : "Your schedule is clear").font(.title.bold())
+                        Text(empty ? "Type anything in your own words. For example: \u{201C}Chem exam Friday 9am\u{201D}." : "A good time to get ahead, or to rest.")
+                            .font(.body).opacity(0.88)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                if let next, !next.happeningNow, !next.tomorrow, next.startsIn <= 180 {
+                    Ring(value: 1 - Double(next.startsIn) / 180, size: 68, stroke: 7, color: .white, trackColor: .white.opacity(0.25)) {
+                        VStack(spacing: 0) {
+                            Text("\(next.startsIn < 60 ? next.startsIn : next.startsIn / 60)").font(.title3.bold())
+                            Text(next.startsIn < 60 ? "min" : "h \(next.startsIn % 60)m").font(.caption2).opacity(0.8)
+                        }
+                    }
+                    .padding(.top, 22)
+                }
+            }
+
+            if !later.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(later) { entry in
+                        HStack(spacing: 10) {
+                            Text(entry.start.map { DayKey.timeLabel($0) } ?? "")
+                                .font(.subheadline.monospacedDigit())
+                                .opacity(0.8)
+                                .frame(width: 72, alignment: .leading)
+                            Circle().fill(Color.white.opacity(0.9)).frame(width: 7, height: 7)
+                            Text(entry.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                        }
+                    }
+                }
+                .padding(.top, 14)
+                .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.22)).frame(height: 1).offset(y: 4) }
+                .padding(.top, 4)
+            }
+
+            HStack(spacing: 10) {
+                if let next {
+                    heroButton("Start focus", icon: "timer", solid: true) {
+                        if case let .event(event) = next.entry.source { router.focusTaskID = event.linkedTaskId }
+                        router.open(.focus)
+                    }
+                    heroButton("Calendar", icon: "calendar", solid: false) { router.tab = .calendar }
                 } else {
-                    Text(empty ? "WELCOME TO DAYBOARD" : "NOTHING SCHEDULED NEXT")
-                        .font(.caption.weight(.bold)).tracking(0.8).opacity(0.78)
-                    Text(empty ? "Tell me what's on your plate" : "Your schedule is clear").font(.title.bold())
-                    Text(empty ? "Type anything in your own words. For example: \u{201C}Chem exam Friday 9am\u{201D}." : "A good time to get ahead, or to rest.")
-                        .font(.body).opacity(0.88)
-                    HStack(spacing: 10) {
-                        heroButton("Add something", icon: "plus", solid: true) { router.showAdd = true }
-                        heroButton("Start focus", icon: "timer", solid: false) { router.open(.focus) }
-                    }
-                    .padding(.top, 8)
+                    heroButton("Add something", icon: "plus", solid: true) { router.showAdd = true }
+                    heroButton("Start focus", icon: "timer", solid: false) { router.open(.focus) }
                 }
             }
-            if let next, !next.happeningNow, !next.tomorrow, next.startsIn <= 180 {
-                Spacer(minLength: 0)
-                Ring(value: 1 - Double(next.startsIn) / 180, size: 76, stroke: 8, color: .white, trackColor: .white.opacity(0.25)) {
-                    VStack(spacing: 0) {
-                        Text("\(next.startsIn < 60 ? next.startsIn : next.startsIn / 60)").font(.title2.bold())
-                        Text(next.startsIn < 60 ? "min" : "h \(next.startsIn % 60)m").font(.caption2).opacity(0.8)
-                    }
-                }
-            }
+            .padding(.top, 16)
         }
         .foregroundStyle(.white)
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.hero, in: .rect(cornerRadius: 24, style: .continuous))
-        .shadow(color: palette.heroFrom.opacity(0.3), radius: 16, y: 8)
+        .background(palette.hero, in: .rect(cornerRadius: 28, style: .continuous))
+        .shadow(color: palette.heroFrom.opacity(0.28), radius: 18, y: 10)
+    }
+
+    private func heroLabel(_ next: UpNext?, empty: Bool) -> String {
+        guard let next else { return empty ? "WELCOME TO DAYBOARD" : "NOTHING SCHEDULED NEXT" }
+        if next.happeningNow { return "HAPPENING NOW" }
+        return next.tomorrow ? "UP NEXT · TOMORROW" : "NEXT · IN \(next.countdown.uppercased())"
     }
 
     private func heroButton(_ title: String, icon: String?, solid: Bool, action: @escaping () -> Void) -> some View {
@@ -274,8 +325,9 @@ struct TodayWidget: View {
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(solid ? palette.heroFrom : .white)
             .padding(.horizontal, 16)
-            .frame(height: 42)
-            .background(solid ? Color.white : Color.white.opacity(0.16), in: .capsule)
+            .frame(height: 44)
+            .background(solid ? Color.white : Color.clear, in: .capsule)
+            .glassEffect(solid ? .identity : .regular.tint(.white.opacity(0.08)).interactive(), in: .capsule)
         }
         .buttonStyle(PressableStyle())
     }
@@ -297,11 +349,25 @@ struct TodayWidget: View {
                           message: "Add an event, a task or a class and it will show up here in order.",
                           action: ("Add something", { router.showAdd = true }))
             } else {
+                let shown = showAllPlan ? items : Array(items.prefix(5))
                 VStack(spacing: 0) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, entry in
+                    ForEach(Array(shown.enumerated()), id: \.element.id) { index, entry in
                         if index > 0 { Divider().overlay(Color.line) }
                         Button { onOpen(entry) } label: {
                             AgendaRow(entry: entry) { toggle(entry) }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    if items.count > 5 {
+                        Divider().overlay(Color.line)
+                        Button {
+                            Haptics.tap()
+                            withAnimation(.snappy) { showAllPlan.toggle() }
+                        } label: {
+                            Label(showAllPlan ? "Show less" : "Show all \(items.count)", systemImage: showAllPlan ? "chevron.up" : "chevron.down")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.ink2)
+                                .frame(maxWidth: .infinity, minHeight: 44)
                         }
                         .buttonStyle(.plain)
                     }
@@ -397,29 +463,41 @@ struct TodayWidget: View {
         let weekday = DayKey.weekday(.now)
         let due = store.habits.filter { $0.isDue(on: weekday) }
         let done = due.filter { store.isHabitDone($0) }.count
-        let next = due.first { !store.isHabitDone($0) }
-        return Button { router.open(.habits) } label: {
-            DBCard {
-                SmallLabel(text: "Habits today")
+        return DBCard {
+            CardHeader(title: "Habits") {
                 if due.isEmpty {
-                    Text(store.habits.isEmpty ? "Add a habit" : "None due today")
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink2).padding(.top, 12)
+                    Button("Open") { router.open(.habits) }
+                        .font(.subheadline.weight(.medium)).foregroundStyle(Color.ink2)
                 } else {
-                    HStack(spacing: 12) {
-                        Ring(value: Double(done) / Double(due.count), tone: .green, size: 58, stroke: 7) {
-                            Text("\(done)/\(due.count)").font(.footnote.bold()).monospacedDigit()
-                        }
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(next == nil ? "All done" : "\(due.count - done) to go").font(.headline).lineLimit(1)
-                            Text(next?.name ?? "Nice work").font(.footnote).foregroundStyle(Color.ink2).lineLimit(1)
-                        }
-                        .minimumScaleFactor(0.85)
-                    }
-                    .padding(.top, 12)
+                    Text("\(done) of \(due.count)")
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink2)
+                        .contentTransition(.numericText())
                 }
             }
+            if due.isEmpty {
+                Button {
+                    if store.habits.isEmpty { router.showAdd = true } else { router.open(.habits) }
+                } label: {
+                    Label(store.habits.isEmpty ? "Add your first habit" : "None due today", systemImage: store.habits.isEmpty ? "plus" : "checkmark")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.ink2)
+                }
+                .buttonStyle(.plain)
+            } else {
+                ScrollView(.horizontal) {
+                    HStack(alignment: .top, spacing: 14) {
+                        ForEach(due) { habit in
+                            HabitBubble(habit: habit, done: store.isHabitDone(habit), streak: store.streak(habit)) {
+                                withAnimation(.snappy) { store.checkIn(habit) }
+                            }
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                .scrollIndicators(.hidden)
+                .scrollClipDisabled()
+            }
         }
-        .buttonStyle(PressableStyle())
     }
 
     // MARK: Focus
@@ -580,5 +658,38 @@ struct FlowRow: Layout {
             x += size.width + spacing
             rowHeight = max(rowHeight, size.height)
         }
+    }
+}
+
+/// One habit on Today: a circle you tap to check in, with its name and streak under it.
+private struct HabitBubble: View {
+    @Environment(\.palette) private var palette
+    let habit: HabitItem
+    let done: Bool
+    let streak: Int
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                ZStack {
+                    Circle().fill(done ? palette.color(.green) : Color.track)
+                    Image(systemName: done ? "checkmark" : habit.symbol)
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(done ? .white : Color.ink2)
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                .frame(width: 54, height: 54)
+                .scaleEffect(done ? 1 : 0.96)
+                Text(habit.name).font(.caption.weight(.semibold)).lineLimit(1).frame(maxWidth: 72)
+                Text(streak > 0 ? "\(streak) day\(streak == 1 ? "" : "s")" : " ")
+                    .font(.caption2).foregroundStyle(Color.ink3)
+            }
+        }
+        .buttonStyle(PressableStyle())
+        .sensoryFeedback(.success, trigger: done) { _, new in new }
+        .accessibilityLabel(habit.name)
+        .accessibilityValue(done ? "Done today" : "Not done")
+        .accessibilityHint("Double-tap to check in")
     }
 }

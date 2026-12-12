@@ -24,8 +24,8 @@ struct QuickAddSheet: View {
         var tint: Color { .primary }
         var placeholder: String {
             switch self {
-            case .task: "e.g. Finish lab report"
-            case .event: "e.g. Dentist appointment"
+            case .task: "e.g. Finish lab report Friday 5pm"
+            case .event: "e.g. Dentist tomorrow 3pm for 1 hour"
             case .habit: "e.g. Read 20 minutes"
             case .note: "Title"
             }
@@ -39,6 +39,10 @@ struct QuickAddSheet: View {
     @State private var saved = false
     @State private var errorText: String?
     @FocusState private var titleFocused: Bool
+    /// What was understood from the typed text (day, time, length, class).
+    @State private var parsed: QuickParse?
+    /// Once the person picks a kind themselves, typing doesn't switch it.
+    @State private var kindPicked = false
     @Namespace private var kindSelection
 
     // Task
@@ -78,6 +82,10 @@ struct QuickAddSheet: View {
                 VStack(alignment: .leading, spacing: 20) {
                     kindPicker
                     titleField
+                    if let parsed, kind == .task || kind == .event {
+                        understoodRow(parsed)
+                            .transition(.opacity.combined(with: .offset(y: -6)))
+                    }
                     Group {
                         switch kind {
                         case .task: taskOptions
@@ -111,6 +119,8 @@ struct QuickAddSheet: View {
             .overlay { if saved { SavedBadge(tint: kind.tint) } }
         }
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: kind)
+        .animation(.snappy, value: parsed)
+        .onChange(of: title) { understand() }
         .onAppear {
             appeared = true
             Task {
@@ -129,7 +139,9 @@ struct QuickAddSheet: View {
                     guard kind != item else { return }
                     Haptics.select()
                     kind = item
+                    kindPicked = true
                     errorText = nil
+                    understand()
                 } label: {
                     VStack(spacing: 6) {
                         Image(systemName: item.icon)
@@ -170,6 +182,81 @@ struct QuickAddSheet: View {
             .opacity(appeared ? 1 : 0)
             .offset(y: appeared ? 0 : 16)
             .animation(.spring(response: 0.5, dampingFraction: 0.85).delay(0.22), value: appeared)
+    }
+
+    // MARK: Understanding what was typed
+
+    /// Reads the typed line and fills in the day, time and length, so "Dentist tomorrow 3pm" needs no pickers.
+    private func understand() {
+        guard kind == .task || kind == .event else { parsed = nil; return }
+        let result = QuickParse.parse(title, courses: store.courses)
+        parsed = result.found ? result : nil
+        guard result.found else { return }
+        if result.looksLikeEvent, kind == .task, !kindPicked { kind = .event }
+        let calendar = Calendar.current
+        switch kind {
+        case .task:
+            if let date = result.date {
+                dueChoice = calendar.isDateInToday(date) ? .today : calendar.isDateInTomorrow(date) ? .tomorrow : .pick
+                dueDate = date
+                hasTime = result.hasTime
+            }
+        case .event:
+            if let date = result.date {
+                start = result.hasTime ? date : Self.combine(day: date, time: start)
+            }
+            if result.date != nil || result.minutes != nil {
+                end = start.addingTimeInterval(TimeInterval((result.minutes ?? 60) * 60))
+            }
+            if result.courseCode != nil { category = "school" }
+        default:
+            break
+        }
+    }
+
+    private func understoodRow(_ result: QuickParse) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Understood", systemImage: "sparkles")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.secondary)
+            FlowRow(spacing: 8) {
+                understoodChip(kind.label, icon: kind == .event ? "calendar" : "checkmark.circle")
+                if let date = result.date { understoodChip(Self.dayText(date), icon: nil) }
+                if result.hasTime, let date = result.date {
+                    let end = date.addingTimeInterval(TimeInterval((result.minutes ?? 0) * 60))
+                    understoodChip(result.minutes != nil && kind == .event
+                                   ? "\(date.formatted(date: .omitted, time: .shortened)) – \(end.formatted(date: .omitted, time: .shortened))"
+                                   : date.formatted(date: .omitted, time: .shortened), icon: "clock")
+                }
+                if let minutes = result.minutes, !(result.hasTime && kind == .event) { understoodChip(TodayWidget.duration(minutes), icon: "hourglass") }
+                if let code = result.courseCode { understoodChip(code, icon: "graduationcap") }
+            }
+            if !result.title.isEmpty, result.title != trimmedTitle {
+                Text("Saved as \u{201C}\(result.title)\u{201D}")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func understoodChip(_ text: String, icon: String?) -> some View {
+        HStack(spacing: 5) {
+            if let icon { Image(systemName: icon).font(.caption.weight(.bold)) }
+            Text(text).lineLimit(1)
+        }
+        .font(.subheadline.weight(.semibold))
+        .padding(.horizontal, 12)
+        .frame(height: 32)
+        .background(palette.accentSoft, in: .capsule)
+    }
+
+    private static func dayText(_ date: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return "Today" }
+        if calendar.isDateInTomorrow(date) { return "Tomorrow" }
+        return date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
     }
 
     // MARK: Per-kind options
@@ -266,6 +353,12 @@ struct QuickAddSheet: View {
 
     private var trimmedTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    /// The title to save: without the day and time words when they were understood.
+    private var savedTitle: String {
+        guard kind == .task || kind == .event, let cleaned = parsed?.title, !cleaned.isEmpty, parsed?.date != nil || parsed?.minutes != nil else { return trimmedTitle }
+        return cleaned
+    }
+
     private var addButton: some View {
         VStack(spacing: 10) {
             if auth.userID == nil {
@@ -305,9 +398,9 @@ struct QuickAddSheet: View {
             case .tomorrow: Self.combine(day: Calendar.current.date(byAdding: .day, value: 1, to: .now)!, time: dueDate)
             case .pick: dueDate
             }
-            return .task(title: trimmedTitle, due: due, hasTime: hasTime, priority: priority)
+            return .task(title: savedTitle, due: due, hasTime: hasTime, priority: priority)
         case .event:
-            return .event(title: trimmedTitle, start: start, end: end, category: category)
+            return .event(title: savedTitle, start: start, end: end, category: category)
         case .habit:
             return .habit(name: trimmedTitle, icon: habitIcon, days: habitDays)
         case .note:

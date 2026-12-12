@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The app's frame: four tabs like the web/Android app (Today, Calendar, Tasks, More) in Apple's
-/// Liquid Glass tab bar, with the + "Add anything" bar sitting just above it.
+/// Liquid Glass tab bar, with a separate round + button beside them for "Add anything".
 /// The person's look (accent, font, text size, density, background) is applied here for every screen.
 struct MainTabView: View {
     @Environment(AuthStore.self) private var auth
@@ -11,7 +11,19 @@ struct MainTabView: View {
 
     var body: some View {
         @Bindable var router = router
-        TabView(selection: $router.tab) {
+        // The + sits apart from the tabs, on the right of the tab bar. Picking it opens Add anything
+        // instead of switching tabs.
+        let selection = Binding<Router.AppTab> {
+            router.tab
+        } set: { tab in
+            if tab == .add {
+                Haptics.tap()
+                router.showAdd = true
+            } else {
+                router.tab = tab
+            }
+        }
+        TabView(selection: selection) {
             Tab("Today", systemImage: "house", value: Router.AppTab.today) {
                 TodayView()
             }
@@ -24,33 +36,26 @@ struct MainTabView: View {
             Tab("More", systemImage: "square.grid.2x2", value: Router.AppTab.more) {
                 MoreView()
             }
+            Tab("Add anything", systemImage: "plus", value: Router.AppTab.add, role: .search) {
+                Color.clear
+            }
         }
         .tint(store.palette.accent)
         .tabBarMinimizeBehavior(.onScrollDown)
-        .modifier(AddAccessory(enabled: !(router.tab == .more && router.morePath.last.map { [.assistant, .settings].contains($0) } == true)) {
-            Button {
-                Haptics.tap()
-                router.showAdd = true
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "plus")
-                        .fontWeight(.bold)
-                        .rotationEffect(.degrees(router.showAdd ? 135 : 0))
-                        .scaleEffect(router.showAdd ? 1.2 : 1)
-                    Text("Add anything")
-                }
-                .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity)
-                .animation(.spring(response: 0.45, dampingFraction: 0.6), value: router.showAdd)
-            }
-            .tint(.primary)
-        })
         .onChange(of: router.tab) { Haptics.select() }
         .overlay { UndoBar() }
         .overlay { ConfettiOverlay() }
-        .task(id: auth.userID) { await store.load(userID: auth.userID) }
+        .task(id: auth.userID) {
+            await store.load(userID: auth.userID)
+            await store.applyPendingSetup(auth: auth)
+        }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active, store.phase == .ready { Task { await store.load(userID: auth.userID) } }
+            if phase == .active, store.phase != .loading, store.phase != .idle {
+                Task {
+                    await store.load(userID: auth.userID)
+                    await store.applyPendingSetup(auth: auth)
+                }
+            }
             if phase == .background { store.commitPendingRemoval() }
         }
         .sheet(isPresented: $router.showAdd) {
@@ -94,20 +99,6 @@ private struct TextSize: ViewModifier {
         case "large": content.dynamicTypeSize(.xLarge)
         case "xlarge": content.dynamicTypeSize(.xxLarge)
         default: content
-        }
-    }
-}
-
-/// The "Add anything" bar above the tab bar. Hidden in the chat and Settings (from iOS 26.1).
-private struct AddAccessory<Bar: View>: ViewModifier {
-    let enabled: Bool
-    @ViewBuilder var bar: Bar
-
-    func body(content: Content) -> some View {
-        if #available(iOS 26.1, *) {
-            content.tabViewBottomAccessory(isEnabled: enabled) { bar }
-        } else {
-            content.tabViewBottomAccessory { bar }
         }
     }
 }

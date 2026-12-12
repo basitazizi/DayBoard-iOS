@@ -20,6 +20,8 @@ struct AuthView: View {
     @State private var infoText: String?
     @State private var showReset = false
     @State private var appeared = false
+    /// Answers from first-run setup, when the person just built their board.
+    @State private var setup = SetupAnswers.load()
     @FocusState private var focus: Field?
 
     var body: some View {
@@ -56,7 +58,14 @@ struct AuthView: View {
                 }
             }
         }
-        .onAppear { withAnimation(.spring(response: 0.6, dampingFraction: 0.85).delay(0.05)) { appeared = true } }
+        .onAppear {
+            // Someone who just built their board is most likely new: start on Create account, with their name filled in.
+            if let setup, !appeared {
+                mode = .signUp
+                if name.isEmpty { name = setup.name }
+            }
+            withAnimation(.spring(response: 0.6, dampingFraction: 0.85).delay(0.05)) { appeared = true }
+        }
         .sheet(isPresented: $showReset) {
             ResetPasswordSheet(prefill: email).presentationDetents([.height(320)])
         }
@@ -70,19 +79,34 @@ struct AuthView: View {
         VStack(spacing: 14) {
             Color.clear.frame(height: 0).id("top")
             if focus == nil {
-                LogoMark(size: 64)
-                    .shadow(color: .black.opacity(0.15), radius: 16, y: 8)
-                    .transition(.scale.combined(with: .opacity))
+                if let setup {
+                    BoardPreview(answers: setup, sample: false)
+                        .environment(\.palette, Palette.named(setup.accent, custom: nil))
+                        .padding(.bottom, 6)
+                        .transition(.scale(scale: 0.95).combined(with: .opacity))
+                } else {
+                    LogoMark(size: 64)
+                        .shadow(color: .black.opacity(0.15), radius: 16, y: 8)
+                        .transition(.scale.combined(with: .opacity))
+                }
             }
-            Text(mode == .signIn ? (auth.lastMethod == nil ? "Sign in to DayBoard" : "Welcome back") : "Create your account")
+            Text(headline)
                 .font(.largeTitle.bold())
+                .multilineTextAlignment(.center)
                 .contentTransition(.opacity)
-            Text(mode == .signIn ? "Sign in to sync your day across your phone, laptop and wall display." : "Free forever. Your classes, tasks and habits in one place.")
+            Text(setup != nil ? "Save it to an account so it syncs with dayboard.dev and your other devices." : mode == .signIn ? "Sign in to sync your day across your phone, laptop and wall display." : "Free forever. Your classes, tasks and habits in one place.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private var headline: String {
+        if let setup {
+            return setup.firstName.isEmpty ? "Your board is ready" : "Your board is ready, \(setup.firstName)"
+        }
+        return mode == .signIn ? (auth.lastMethod == nil ? "Sign in to DayBoard" : "Welcome back") : "Create your account"
     }
 
     private var socialButtons: some View {
@@ -210,7 +234,7 @@ struct AuthView: View {
                 Haptics.tap()
                 auth.continueAsGuest()
             } label: {
-                Text("Continue without an account").font(.subheadline.weight(.semibold))
+                Text(setup != nil ? "Not now, keep it on this iPhone" : "Continue without an account").font(.subheadline.weight(.semibold))
             }
             Text("Without an account, your data stays on this phone only.")
                 .font(.caption)

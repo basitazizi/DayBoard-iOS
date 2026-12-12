@@ -3,7 +3,8 @@ import Observation
 /// Moves between tabs and opens tools from anywhere (for example "Start focus" on Today).
 @Observable
 final class Router {
-    enum AppTab: Hashable { case today, calendar, tasks, more }
+    /// `add` is the round + beside the tabs: it opens Add anything and never becomes the current tab.
+    enum AppTab: Hashable { case today, calendar, tasks, more, add }
     enum Tool: String, Hashable, CaseIterable, Identifiable {
         case school = "School", focus = "Focus", habits = "Habits", insights = "Insights"
         case notes = "Notes", assistant = "Assistant", settings = "Settings", canvas = "Canvas"
