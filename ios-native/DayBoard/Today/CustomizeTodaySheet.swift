@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Reorder and hide Today's widgets, set the countdown, and the time settings.
+/// The look (theme, colour, background, font), then reorder and hide Today's widgets, the countdown and time settings.
 /// Everything here is the same setting as on dayboard.dev, so it syncs both ways.
 struct CustomizeTodaySheet: View {
     @Environment(\.palette) private var palette
@@ -10,10 +10,69 @@ struct CustomizeTodaySheet: View {
     @State private var countdownTitle = ""
     @State private var countdownDate = Date.now.addingTimeInterval(7 * 86_400)
     @State private var hasCountdownDate = false
+    @AppStorage("appearance") private var appearance = Appearance.system
 
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    Picker("Theme", selection: $appearance) {
+                        ForEach(Appearance.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .listRowSeparator(.hidden)
+
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 10) {
+                            ForEach(Palette.choices, id: \.key) { choice in
+                                let on = store.accentKey == choice.key
+                                Button {
+                                    Haptics.select()
+                                    withAnimation(.smooth) { store.setPrefs(["accent": .string(choice.key)]) }
+                                } label: {
+                                    Group {
+                                        if choice.key == "mono" {
+                                            Circle().fill(AngularGradient(colors: [.black, .white, .gray, .black], center: .center))
+                                        } else {
+                                            Circle().fill(Palette.named(choice.key, custom: nil).accent)
+                                        }
+                                    }
+                                    .frame(width: 36, height: 36)
+                                    .padding(4)
+                                    .overlay { Circle().strokeBorder(on ? Color.primary : Color.clear, lineWidth: 2.5) }
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(choice.label)
+                                .accessibilityAddTraits(on ? .isSelected : [])
+                            }
+                        }
+                    }
+                    .scrollIndicators(.hidden)
+
+                    Picker("Background", selection: Binding(
+                        get: { store.backdrop },
+                        set: { store.setPrefs(["backdrop": .string($0)]) }
+                    )) {
+                        ForEach([("plain", "Plain"), ("dots", "Dots"), ("grid", "Grid"), ("aurora", "Aurora"), ("sunset", "Sunset"), ("ocean", "Ocean")], id: \.0) {
+                            Text($0.1).tag($0.0)
+                        }
+                        if store.wallpaper != nil { Text("My photo").tag("wallpaper") }
+                    }
+                    Picker("Font", selection: Binding(
+                        get: { store.font },
+                        set: { store.setPrefs(["font": .string($0)]) }
+                    )) {
+                        Text("Modern").tag("modern")
+                        Text("Friendly").tag("friendly")
+                        Text("Classic").tag("classic")
+                        Text("Mono").tag("mono")
+                    }
+                } header: {
+                    Text("Look")
+                } footer: {
+                    Text("Changes show straight away. More options, like text size and your own photo, are in Settings.")
+                }
+
                 Section {
                     ForEach($slots) { $slot in
                         HStack(spacing: 12) {
