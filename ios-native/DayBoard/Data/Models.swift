@@ -138,6 +138,7 @@ struct ExamItem: Codable, Identifiable, Hashable {
     var score: Double?
     var source: String?
     var hidden: Bool?
+    var notes: String?
 
     var isImported: Bool { source != nil }
 }

@@ -300,6 +300,14 @@ struct CalendarView: View {
                 .listRowInsets(EdgeInsets(top: 2, leading: 24, bottom: 2, trailing: 24))
                 .listRowBackground(Color.clear)
                 .listRowSeparatorTint(Color.line)
+                .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                    if entry.canComplete {
+                        Button(entry.done ? "Not done" : "Done", systemImage: entry.done ? "arrow.uturn.backward" : "checkmark") {
+                            withAnimation(.snappy) { store.toggleDone(entry) }
+                        }
+                        .tint(palette.color(.green))
+                    }
+                }
                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                     if let action = RemoveAction(entry: entry, store: store) {
                         Button(role: .destructive) {
@@ -307,6 +315,12 @@ struct CalendarView: View {
                         } label: {
                             Label(action.title, systemImage: action.icon)
                         }
+                    }
+                    if entry.canMoveToNextDay && !entry.done {
+                        Button("Next day", systemImage: "arrow.right") {
+                            withAnimation(.snappy) { store.moveToNextDay(entry) }
+                        }
+                        .tint(palette.color(.blue))
                     }
                 }
             }

@@ -200,7 +200,6 @@ struct TodayWidget: View {
     let kind: WidgetSlot.Kind
     var onCustomize: () -> Void = {}
     var onOpen: (AgendaEntry) -> Void = { _ in }
-    @State private var showAllPlan = false
 
     var body: some View {
         switch kind {
@@ -333,56 +332,9 @@ struct TodayWidget: View {
 
     // MARK: Today's plan
 
+    /// The day as a timeline (TimelineCard.swift).
     private var plan: some View {
-        let items = store.agenda(on: DayKey.today)
-        let planned = items.filter(\.planned).count
-        return DBCard {
-            CardHeader(title: "Today's plan") {
-                HStack(spacing: 6) {
-                    if !items.isEmpty { Chip(text: "\(items.count) item\(items.count == 1 ? "" : "s")") }
-                    if planned > 0 { Chip(text: "\(planned) planned", tone: .accent, icon: "sparkles") }
-                }
-            }
-            if items.isEmpty {
-                EmptyCard(icon: "calendar.badge.plus", title: "Nothing planned for today",
-                          message: "Add an event, a task or a class and it will show up here in order.",
-                          action: ("Add something", { router.showAdd = true }))
-            } else {
-                let shown = showAllPlan ? items : Array(items.prefix(5))
-                VStack(spacing: 0) {
-                    ForEach(Array(shown.enumerated()), id: \.element.id) { index, entry in
-                        if index > 0 { Divider().overlay(Color.line) }
-                        Button { onOpen(entry) } label: {
-                            AgendaRow(entry: entry) { toggle(entry) }
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    if items.count > 5 {
-                        Divider().overlay(Color.line)
-                        Button {
-                            Haptics.tap()
-                            withAnimation(.snappy) { showAllPlan.toggle() }
-                        } label: {
-                            Label(showAllPlan ? "Show less" : "Show all \(items.count)", systemImage: showAllPlan ? "chevron.up" : "chevron.down")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Color.ink2)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-        }
-    }
-
-    private func toggle(_ entry: AgendaEntry) {
-        withAnimation(.snappy) {
-            switch entry.source {
-            case let .task(task): store.toggleTask(task)
-            case let .assignment(item): store.setAssignmentDone(item, !item.isDone)
-            default: break
-            }
-        }
+        TimelineCard(onOpen: onOpen)
     }
 
     // MARK: Brief
@@ -436,22 +388,7 @@ struct TodayWidget: View {
     }
 
     private func schedule(_ free: FreeTime) {
-        Haptics.success()
-        var row: Backend.Row = [
-            "title": .string(free.title), "event_date": .string(DayKey.today),
-            "start_time": .string(Self.time(free.start)), "end_time": .string(Self.time(free.end)),
-            "category": .string("study"), "priority": .string("medium"), "repeat_type": .string("never"),
-            "auto_planned": .bool(true), "all_day": .bool(false)
-        ]
-        if let taskID = free.taskID { row["linked_task_id"] = .string(taskID) }
-        Task {
-            do {
-                try await store.insert("events", row)
-                store.show(message: "Scheduled \(free.minutes) minutes for \(free.title).")
-            } catch {
-                store.show(error: "Couldn't schedule that. Try again.")
-            }
-        }
+        store.schedule(free)
     }
 
     static func time(_ minutes: Int) -> String { String(format: "%02d:%02d", minutes / 60, minutes % 60) }

@@ -183,6 +183,12 @@ struct TasksView: View {
             } label: {
                 Label(item.imported ? "Hide" : "Delete", systemImage: item.imported ? "eye.slash" : "trash")
             }
+            if !item.done {
+                Button("Next day", systemImage: "arrow.right") {
+                    withAnimation(.snappy) { store.moveToNextDay(item) }
+                }
+                .tint(palette.color(.blue))
+            }
         }
     }
 
@@ -326,7 +332,7 @@ struct WorkDetail: View {
                 Group {
                     switch work.kind {
                     case let .task(task): TaskEditor(task: task)
-                    case let .assignment(assignment): AssignmentDetail(assignment: assignment)
+                    case let .assignment(assignment): AssignmentEditor(assignment: assignment)
                     }
                 }
                 .modifier(LookAndFeel())

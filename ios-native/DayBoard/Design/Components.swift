@@ -117,7 +117,7 @@ extension AgendaEntry.Kind {
     }
 }
 
-/// The bar that appears after removing something, with a few seconds to undo.
+/// The bar that appears after removing or changing something, with a few seconds to undo.
 struct UndoBar: View {
     @Environment(DataStore.self) private var store
 
@@ -143,6 +143,24 @@ struct UndoBar: View {
                 .padding(.bottom, 120)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .id(removal.id)
+            } else if let change = store.undoable {
+                HStack(spacing: 12) {
+                    Image(systemName: "arrow.uturn.backward.circle")
+                    Text(change.message).lineLimit(1)
+                    Spacer(minLength: 8)
+                    Button("Undo") {
+                        withAnimation(.snappy) { store.undoChange() }
+                    }
+                    .fontWeight(.semibold)
+                }
+                .font(.subheadline)
+                .padding(.horizontal, 18)
+                .frame(height: 50)
+                .glassEffect(.regular, in: .capsule)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 120)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .id(change.id)
             } else if let message = store.toast {
                 Label(message, systemImage: "checkmark.circle.fill")
                     .font(.subheadline)
@@ -166,6 +184,7 @@ struct UndoBar: View {
         }
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: store.pendingRemoval)
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: store.errorMessage)
+        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: store.undoable)
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: store.toast)
     }
 }

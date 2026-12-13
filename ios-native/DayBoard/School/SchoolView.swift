@@ -33,7 +33,16 @@ struct SchoolView: View {
                                 .swipeActions(edge: .leading) {
                                     Button("Submitted", systemImage: "checkmark") { store.setAssignmentDone(item, true) }.tint(.gray)
                                 }
-                                .swipeActions { removeButton("assignments", item.id, item.title, item.isImported) }
+                                .swipeActions {
+                                    removeButton("assignments", item.id, item.title, item.isImported)
+                                    Button("Next day", systemImage: "arrow.right") {
+                                        withAnimation(.snappy) {
+                                            store.moveToNextDay(AgendaEntry(id: item.id, kind: .assignment, source: .assignment(item), title: item.title,
+                                                                            start: nil, end: nil, due: nil, allDay: false, detail: "", done: false))
+                                        }
+                                    }
+                                    .tint(.blue)
+                                }
                         }
                     }
                 }
@@ -42,6 +51,7 @@ struct SchoolView: View {
                         ForEach(store.courses) { course in
                             Button { opened = entry(.course(course), course.name) } label: { courseRow(course) }
                                 .buttonStyle(.plain)
+                                .swipeActions { removeButton("courses", course.id, course.name, false) }
                         }
                     }
                 }

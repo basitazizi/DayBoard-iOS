@@ -38,7 +38,8 @@ struct SetupAnswers: Codable, Equatable {
 
     /// The Today cards we suggest for what the day is about.
     static func suggestedSections(for focus: Set<String>) -> [String: Bool] {
-        var on: Set<WidgetSlot.Kind> = [.upNext, .plan]
+        // The timeline already shows what's next, so the big "Now & next" card starts off.
+        var on: Set<WidgetSlot.Kind> = [.plan]
         if focus.contains("school") || focus.contains("work") { on.insert(.comingUp) }
         if focus.contains("habits") { on.insert(.habits) }
         if focus.contains("school") || focus.contains("projects") { on.insert(.focus) }
@@ -60,8 +61,8 @@ struct SetupCourse: Codable, Identifiable, Hashable {
     var tone = "teal"
 
     var daysText: String {
-        let symbols = Calendar.current.shortWeekdaySymbols
-        return days.sorted().map { symbols[$0] }.joined(separator: ", ")
+        // In English like the web writes them ("Mon, Wed"), whatever the phone's language.
+        days.sorted().map { ClassEditor.dayNames[$0] }.joined(separator: ", ")
     }
 
     var timeText: String { "\(DayKey.timeLabel(start)) – \(DayKey.timeLabel(end))" }
@@ -89,8 +90,8 @@ struct SetupSection: Identifiable {
     var id: String { kind.rawValue }
 
     static let all: [SetupSection] = [
-        .init(kind: .upNext, title: "Now & next", icon: "clock.fill", tone: .rose),
-        .init(kind: .plan, title: "Today's plan", icon: "list.bullet", tone: .accent),
+        .init(kind: .plan, title: "Your day, as a timeline", icon: "list.bullet", tone: .accent),
+        .init(kind: .upNext, title: "Big “Now & next” card", icon: "clock.fill", tone: .rose),
         .init(kind: .comingUp, title: "Due soon", icon: "calendar.badge.clock", tone: .amber),
         .init(kind: .habits, title: "Habits", icon: "flame.fill", tone: .green),
         .init(kind: .focus, title: "Focus timer", icon: "timer", tone: .blue),

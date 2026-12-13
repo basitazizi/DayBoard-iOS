@@ -148,9 +148,19 @@ final class DataStore {
         rebuild(table)
     }
 
-    func update(_ table: String, id: String, _ patch: Row) {
+    /// Saves a change to one row. With `undo`, a bar offers to put the old values back
+    /// ("Moved to tomorrow · Undo").
+    func update(_ table: String, id: String, _ patch: Row, undo message: String? = nil) {
         let before = raw[table]
         guard let index = raw[table]?.firstIndex(where: { $0["id"]?.stringValue == id }) else { return }
+        let current = raw[table]![index]
+        var patch = patch
+        patch.merge(Self.editedFields(table, current: current, patch: patch)) { _, new in new }
+        if let message {
+            var previous: Row = [:]
+            for key in patch.keys { previous[key] = current[key] ?? .null }
+            showUndo(Undoable(table: table, rowID: id, previous: previous, message: message))
+        }
         raw[table]![index].merge(patch) { _, new in new }
         rebuild(table)
         Task {
@@ -161,6 +171,67 @@ final class DataStore {
                 show(error: "Couldn't save that change. It was undone.")
             }
         }
+    }
+
+    /// A change that can still be undone, such as marking done or moving to tomorrow.
+    struct Undoable: Identifiable, Equatable {
+        let id = UUID()
+        let table: String
+        let rowID: String
+        let previous: Row
+        let message: String
+        static func == (a: Self, b: Self) -> Bool { a.id == b.id }
+    }
+    private(set) var undoable: Undoable?
+
+    private func showUndo(_ change: Undoable) {
+        undoable = change
+        Task {
+            try? await Task.sleep(for: .seconds(6))
+            if undoable?.id == change.id { undoable = nil }
+        }
+    }
+
+    func undoChange() {
+        guard let change = undoable else { return }
+        undoable = nil
+        Haptics.tap()
+        update(change.table, id: change.rowID, change.previous)
+    }
+
+    /// Items imported from Canvas: a field you change yourself is listed in `edited_fields`,
+    /// so the next Canvas sync leaves it alone (same rules as the web, lib/canvas/rows.ts).
+    private static func editedFields(_ table: String, current: Row, patch: Row) -> Row {
+        let fieldMaps: [String: [String: String]] = [
+            "assignments": ["title": "title", "due_date": "dueDate", "due_time": "dueTime", "course_id": "courseId",
+                            "assignment_type": "assignmentType", "estimated_minutes": "estimatedMinutes", "notes": "notes"],
+            "exams": ["title": "title", "exam_date": "dueDate", "exam_time": "dueTime", "course_id": "courseId",
+                      "notes": "notes", "study_minutes_goal": "estimatedMinutes"],
+            "events": ["title": "title", "event_date": "dueDate", "start_time": "dueTime", "end_time": "endTime", "description": "notes"]
+        ]
+        guard current["source"]?.stringValue == "canvas", let map = fieldMaps[table], patch["edited_fields"] == nil else { return [:] }
+        let changed = patch.compactMap { key, value -> String? in
+            guard let field = map[key], !same(current[key] ?? .null, value, key: key) else { return nil }
+            return field
+        }
+        guard !changed.isEmpty else { return [:] }
+        var fields = (current["edited_fields"]?.arrayValue ?? []).compactMap(\.stringValue)
+        for field in changed where !fields.contains(field) { fields.append(field) }
+        var extra: Row = ["edited_fields": .array(fields.map { .string($0) })]
+        // Changing the date yourself also clears the "Due date changed in Canvas" note.
+        if changed.contains("dueDate") || changed.contains("dueTime") { extra["source_date_changed"] = .bool(false) }
+        return extra
+    }
+
+    /// The same value as the database would see it: "14:00" and "14:00:00" are one time,
+    /// an empty note is no note, and 45 is 45.0.
+    private static func same(_ a: AnyJSON, _ b: AnyJSON, key: String) -> Bool {
+        if a == b { return true }
+        if key.hasSuffix("_time") { return DayKey.minutes(a.stringValue) == DayKey.minutes(b.stringValue) }
+        func blank(_ value: AnyJSON) -> Bool { value == .null || value.stringValue?.isEmpty == true }
+        if blank(a) && blank(b) { return true }
+        if let x = a.doubleValue ?? a.intValue.map(Double.init), let y = b.doubleValue ?? b.intValue.map(Double.init) { return x == y }
+        return false
     }
 
     /// Removes an item with a few seconds to undo. Items imported from Canvas are hidden
@@ -212,7 +283,7 @@ final class DataStore {
         }
     }
 
-    func toggleTask(_ task: TaskItem) {
+    func toggleTask(_ task: TaskItem, undo: Bool = false) {
         let done = !task.isDone
         if done { Haptics.success() } else { Haptics.tap() }
         if done { celebrate() }
@@ -220,12 +291,13 @@ final class DataStore {
             "status": .string(done ? "completed" : "not_started"),
             "completed_at": done ? .string(Date.now.ISO8601Format()) : .null,
             "progress_percent": .integer(done ? 100 : 0)
-        ])
+        ], undo: undo ? (done ? "Done: \u{201C}\(task.title)\u{201D}" : "Marked not done") : nil)
     }
 
-    func setAssignmentDone(_ item: AssignmentItem, _ done: Bool) {
+    func setAssignmentDone(_ item: AssignmentItem, _ done: Bool, undo: Bool = false) {
         if done { Haptics.success(); celebrate() } else { Haptics.tap() }
-        update("assignments", id: item.id, ["status": .string(done ? "submitted" : "not_started")])
+        update("assignments", id: item.id, ["status": .string(done ? "submitted" : "not_started")],
+               undo: undo ? (done ? "Submitted: \u{201C}\(item.title)\u{201D}" : "Marked not submitted") : nil)
     }
 
     func isHabitDone(_ habit: HabitItem, on day: String = DayKey.today) -> Bool {
@@ -470,7 +542,7 @@ struct WidgetSlot: Identifiable, Hashable {
         var label: String {
             switch self {
             case .upNext: "Up next"
-            case .plan: "Today's plan"
+            case .plan: "Your day"
             case .brief: "Daily brief"
             case .freeTime: "Free time"
             case .habits: "Habits"
@@ -485,7 +557,7 @@ struct WidgetSlot: Identifiable, Hashable {
         var detail: String {
             switch self {
             case .upNext: "The next class or event, with a countdown"
-            case .plan: "Everything happening and due today"
+            case .plan: "A timeline of today, with your free time"
             case .brief: "What matters right now, in a few sentences"
             case .freeTime: "Suggests work for your next open slot"
             case .habits: "Today's check-ins"
@@ -531,11 +603,11 @@ struct WidgetSlot: Identifiable, Hashable {
         .init(id: .note, visible: true, column: "side")
     ]
 
-    /// The iPhone's own starting layout for Today: what's next, today's plan, habits and what's due.
-    /// The other cards are there to turn on in Customize.
+    /// The iPhone's own starting layout for Today: the day as a timeline, habits and what's due.
+    /// The other cards, "Up next" included, are there to turn on in Customize.
     static let iPhoneDefaults: [WidgetSlot] = [
-        .init(id: .upNext, visible: true, column: "main"),
         .init(id: .plan, visible: true, column: "main"),
+        .init(id: .upNext, visible: false, column: "main"),
         .init(id: .habits, visible: true, column: "main"),
         .init(id: .comingUp, visible: true, column: "main"),
         .init(id: .focus, visible: false, column: "main"),

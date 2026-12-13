@@ -8,9 +8,9 @@ struct EntryDetailSheet: View {
         switch entry.source {
         case let .event(event): EventEditor(event: event)
         case let .task(task): TaskEditor(task: task)
-        case let .assignment(item): AssignmentDetail(assignment: item)
-        case let .exam(exam): ExamDetail(exam: exam)
-        case let .course(course): CourseDetail(course: course)
+        case let .assignment(item): AssignmentEditor(assignment: item)
+        case let .exam(exam): ExamEditor(exam: exam)
+        case let .course(course): ClassEditor(course: course)
         }
     }
 }
@@ -160,6 +160,49 @@ struct EventEditor: View {
     }
 }
 
+// MARK: - Shared fields
+
+/// Which class something belongs to.
+struct ClassPicker: View {
+    @Environment(DataStore.self) private var store
+    @Binding var courseID: String?
+
+    var body: some View {
+        Picker("Class", selection: $courseID) {
+            Text("None").tag(String?.none)
+            ForEach(store.courses) { course in
+                Text(course.code.nonEmpty.map { "\($0) · \(course.name)" } ?? course.name).tag(Optional(course.id))
+            }
+        }
+    }
+}
+
+/// "Takes about": a time you pick, or DayBoard's suggestion.
+struct EstimateRow: View {
+    @Environment(\.palette) private var palette
+    @Binding var minutes: Int?
+    let suggested: Int
+
+    var body: some View {
+        Picker("Takes about", selection: Binding(get: { minutes ?? 0 }, set: { minutes = $0 == 0 ? nil : $0 })) {
+            Text("Not set").tag(0)
+            ForEach(Estimates.choices, id: \.self) { Text(Estimates.label($0)).tag($0) }
+            if let minutes, minutes > 0, !Estimates.choices.contains(minutes) {
+                Text(Estimates.label(minutes)).tag(minutes)
+            }
+        }
+        if minutes == nil {
+            Button {
+                Haptics.tap()
+                minutes = suggested
+            } label: {
+                Label("Use suggestion: \(Estimates.label(suggested))", systemImage: "sparkles")
+            }
+            .tint(palette.accent)
+        }
+    }
+}
+
 // MARK: - Task
 
 struct TaskEditor: View {
@@ -175,6 +218,8 @@ struct TaskEditor: View {
     @State private var hasTime = false
     @State private var priority = "medium"
     @State private var done = false
+    @State private var courseID: String?
+    @State private var estimate: Int?
 
     var body: some View {
         EditorFrame(title: "Task", canSave: !title.trimmingCharacters(in: .whitespaces).isEmpty, onSave: save) {
@@ -196,8 +241,11 @@ struct TaskEditor: View {
                     if priority == "critical" { Text("Critical").tag("critical") }
                 }
             }
-            if let course = store.course(task.courseId) {
-                Section { LabeledContent("Class", value: course.name) }
+            Section {
+                ClassPicker(courseID: $courseID)
+                EstimateRow(minutes: $estimate, suggested: store.suggestedMinutes(title: title, excluding: task.id))
+            } footer: {
+                Text("How long it takes helps DayBoard find free time for it.")
             }
             Section("Notes") {
                 TextField("Add notes", text: $notes, axis: .vertical).lineLimit(3...8)
@@ -215,6 +263,8 @@ struct TaskEditor: View {
             due = DayKey.dateTime(task.dueDate ?? DayKey.today, task.dueTime)
             priority = task.priority ?? "medium"
             done = task.isDone
+            courseID = task.courseId
+            estimate = task.estimatedMinutes.flatMap { $0 > 0 ? $0 : nil }
         }
     }
 
@@ -224,7 +274,9 @@ struct TaskEditor: View {
             "description": .string(notes),
             "due_date": hasDue ? .string(DayKey.key(due)) : .null,
             "due_time": hasDue && hasTime ? .string(NewItem.timeKey(due)) : .null,
-            "priority": .string(priority)
+            "priority": .string(priority),
+            "course_id": courseID.map { .string($0) } ?? .null,
+            "estimated_minutes": estimate.map { .integer($0) } ?? .null
         ]
         if done != task.isDone {
             patch["status"] = .string(done ? "completed" : "not_started")
@@ -234,27 +286,58 @@ struct TaskEditor: View {
     }
 }
 
-// MARK: - School items
+// MARK: - Assignment
 
-struct AssignmentDetail: View {
+struct AssignmentEditor: View {
     @Environment(\.palette) private var palette
     @Environment(DataStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     let assignment: AssignmentItem
 
+    static let types = ["homework", "quiz", "project", "lab", "paper", "midterm", "final", "other"]
+
+    @State private var title = ""
+    @State private var courseID: String?
+    @State private var type = "homework"
+    @State private var hasDue = false
+    @State private var due = Date.now
+    @State private var hasTime = false
+    @State private var estimate: Int?
+    @State private var submitted = false
+    @State private var notes = ""
+
+    private var current: AssignmentItem { store.assignments.first { $0.id == assignment.id } ?? assignment }
+
     var body: some View {
-        let current = store.assignments.first { $0.id == assignment.id } ?? assignment
-        EditorFrame(title: "Assignment", canSave: true, onSave: nil) {
+        EditorFrame(title: "Assignment", canSave: !title.trimmingCharacters(in: .whitespaces).isEmpty, onSave: save) {
             Section {
-                Text(current.title).font(.headline)
-                if let course = store.course(current.courseId) { LabeledContent("Class", value: course.name) }
-                LabeledContent("Due", value: DataStore.dueLabel(current.dueDate, current.dueTime, today: DayKey.today))
-                if let type = current.assignmentType, type != "other" { LabeledContent("Type", value: type.capitalized) }
-                if let weight = current.gradeWeight, weight > 0 { LabeledContent("Weight", value: "\(Int(weight))% of grade") }
+                TextField("Title", text: $title)
+                Toggle("Submitted", isOn: $submitted).tint(palette.toggle)
             }
             Section {
-                Toggle("Submitted", isOn: Binding(get: { current.isDone }, set: { store.setAssignmentDone(current, $0) }))
-                    .tint(palette.toggle)
+                ClassPicker(courseID: $courseID)
+                Picker("Type", selection: $type) {
+                    ForEach(Self.types, id: \.self) { Text($0.capitalized).tag($0) }
+                }
+                if let weight = current.gradeWeight, weight > 0 {
+                    LabeledContent("Weight", value: "\(DataStore.number(weight))% of grade")
+                }
+            }
+            Section {
+                Toggle("Due date", isOn: $hasDue.animation()).tint(palette.toggle)
+                if hasDue {
+                    DatePicker("Day", selection: $due, displayedComponents: .date)
+                    Toggle("Time", isOn: $hasTime.animation()).tint(palette.toggle)
+                    if hasTime { DatePicker("At", selection: $due, displayedComponents: .hourAndMinute) }
+                }
+                EstimateRow(minutes: $estimate, suggested: store.suggestedMinutes(title: title, type: type, excluding: assignment.id))
+            } footer: {
+                if current.isImported {
+                    Text("Imported from Canvas. What you change here stays changed, even after the next sync.")
+                }
+            }
+            Section("Notes") {
+                TextField("Add notes", text: $notes, axis: .vertical).lineLimit(3...8)
             }
             RemoveSection(
                 title: current.isImported ? "Hide assignment" : "Delete assignment",
@@ -264,29 +347,77 @@ struct AssignmentDetail: View {
                 dismiss()
             }
         }
+        .onAppear {
+            let item = current
+            title = item.title
+            courseID = item.courseId
+            type = Self.types.contains(item.assignmentType ?? "") ? item.assignmentType! : "homework"
+            hasDue = item.dueDate != nil
+            hasTime = item.dueTime != nil
+            due = DayKey.dateTime(item.dueDate ?? DayKey.today, item.dueTime)
+            estimate = item.estimatedMinutes.flatMap { $0 > 0 ? $0 : nil }
+            submitted = item.isDone
+            notes = item.notes ?? ""
+        }
+    }
+
+    private func save() {
+        let item = current
+        var patch: Backend.Row = [
+            "title": .string(title.trimmingCharacters(in: .whitespaces)),
+            "course_id": courseID.map { .string($0) } ?? .null,
+            "assignment_type": .string(type),
+            "due_date": hasDue ? .string(DayKey.key(due)) : .null,
+            "due_time": hasDue && hasTime ? .string(NewItem.timeKey(due)) : .null,
+            "estimated_minutes": .integer(estimate ?? 0),
+            "notes": notes.isEmpty ? .null : .string(notes)
+        ]
+        // Graded work keeps its "graded" status; only the submitted switch changes it.
+        if submitted != item.isDone { patch["status"] = .string(submitted ? "submitted" : "not_started") }
+        store.update("assignments", id: item.id, patch)
     }
 }
 
-struct ExamDetail: View {
+// MARK: - Exam
+
+struct ExamEditor: View {
+    @Environment(\.palette) private var palette
     @Environment(DataStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     let exam: ExamItem
 
+    @State private var title = ""
+    @State private var courseID: String?
+    @State private var day = Date.now
+    @State private var hasTime = false
+    @State private var notes = ""
+
+    private var current: ExamItem { store.exams.first { $0.id == exam.id } ?? exam }
+
     var body: some View {
-        let days = DataStore.distance(exam.examDate, from: DayKey.today)
-        let sessions = store.events.filter { $0.isPlanned && $0.eventDate >= DayKey.today && $0.eventDate <= exam.examDate }
-        EditorFrame(title: "Exam", canSave: true, onSave: nil) {
+        let days = DataStore.distance(current.examDate, from: DayKey.today)
+        let sessions = store.events.filter { $0.isPlanned && $0.eventDate >= DayKey.today && $0.eventDate <= current.examDate }
+        EditorFrame(title: "Exam", canSave: !title.trimmingCharacters(in: .whitespaces).isEmpty, onSave: save) {
             Section {
-                Text(exam.title).font(.headline)
-                if let course = store.course(exam.courseId) { LabeledContent("Class", value: course.name) }
-                LabeledContent("When", value: DayKey.relativeLabel(exam.examDate) + (DayKey.minutes(exam.examTime).map { ", \(DayKey.timeLabel($0))" } ?? ""))
+                TextField("Title", text: $title)
+                ClassPicker(courseID: $courseID)
+            }
+            Section {
+                DatePicker("Day", selection: $day, displayedComponents: .date)
+                Toggle("Time", isOn: $hasTime.animation()).tint(palette.toggle)
+                if hasTime { DatePicker("Starts", selection: $day, displayedComponents: .hourAndMinute) }
                 if days >= 0 { LabeledContent("Countdown", value: days == 0 ? "Today" : "\(days) day\(days == 1 ? "" : "s")") }
-                if let score = exam.score { LabeledContent("Score", value: "\(Int(score))%") }
+                if let score = current.score { LabeledContent("Score", value: "\(DataStore.number(score))%") }
+            } footer: {
+                if current.isImported {
+                    Text("Imported from Canvas. What you change here stays changed, even after the next sync.")
+                }
             }
             if !sessions.isEmpty {
                 Section {
                     ForEach(sessions) { session in
-                        LabeledContent(session.title, value: DayKey.relativeLabel(session.eventDate))
+                        LabeledContent(session.title, value: DayKey.relativeLabel(session.eventDate)
+                                       + (DayKey.minutes(session.startTime).map { ", \(DayKey.timeLabel($0))" } ?? ""))
                             .swipeActions {
                                 Button("Remove", systemImage: "trash", role: .destructive) {
                                     store.remove("events", id: session.id, name: session.title)
@@ -296,34 +427,151 @@ struct ExamDetail: View {
                 } header: {
                     Text("Study sessions")
                 } footer: {
-                    Text("Planned by DayBoard. Swipe to remove one; it won't be planned again.")
+                    Text("Planned by DayBoard. Tap one on your timeline to move it or change how long it is. Swipe to remove one; it won't be planned again.")
                 }
             }
+            Section("Notes") {
+                TextField("Add notes", text: $notes, axis: .vertical).lineLimit(3...8)
+            }
             RemoveSection(
-                title: exam.isImported ? "Hide exam" : "Delete exam",
-                footer: exam.isImported ? "Imported from Canvas. It's hidden instead of deleted so the next sync doesn't bring it back." : nil
+                title: current.isImported ? "Hide exam" : "Delete exam",
+                footer: current.isImported ? "Imported from Canvas. It's hidden instead of deleted so the next sync doesn't bring it back." : nil
             ) {
-                store.remove("exams", id: exam.id, name: exam.title)
+                store.remove("exams", id: current.id, name: current.title)
                 dismiss()
             }
         }
+        .onAppear {
+            let item = current
+            title = item.title
+            courseID = item.courseId
+            hasTime = item.examTime != nil
+            day = DayKey.dateTime(item.examDate, item.examTime)
+            notes = item.notes ?? ""
+        }
+    }
+
+    private func save() {
+        store.update("exams", id: current.id, [
+            "title": .string(title.trimmingCharacters(in: .whitespaces)),
+            "course_id": courseID.map { .string($0) } ?? .null,
+            "exam_date": .string(DayKey.key(day)),
+            "exam_time": hasTime ? .string(NewItem.timeKey(day)) : .null,
+            "notes": notes.isEmpty ? .null : .string(notes)
+        ])
     }
 }
 
-struct CourseDetail: View {
+// MARK: - Class
+
+struct ClassEditor: View {
+    @Environment(\.palette) private var palette
+    @Environment(DataStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
     let course: CourseItem
 
+    /// Saved in English like the web writes them ("Mon, Wed"), whatever the phone's language.
+    static let dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+
+    @State private var name = ""
+    @State private var code = ""
+    @State private var days: Set<Int> = []
+    @State private var hasTime = true
+    @State private var start = Date.now
+    @State private var end = Date.now
+    @State private var room = ""
+    @State private var tone: Tone = .teal
+
+    private var canSave: Bool {
+        !name.trimmingCharacters(in: .whitespaces).isEmpty && !code.trimmingCharacters(in: .whitespaces).isEmpty && (!hasTime || end > start)
+    }
+
     var body: some View {
-        EditorFrame(title: "Class", canSave: true, onSave: nil) {
+        EditorFrame(title: "Class", canSave: canSave, onSave: save) {
             Section {
-                Text(course.name).font(.headline)
-                LabeledContent("Code", value: course.code)
-                if let days = course.days?.nonEmpty { LabeledContent("Days", value: days) }
-                if let start = DayKey.minutes(course.startTime), let end = DayKey.minutes(course.endTime) {
-                    LabeledContent("Time", value: "\(DayKey.timeLabel(start)) – \(DayKey.timeLabel(end))")
+                TextField("Name", text: $name)
+                TextField("Code, like CS 210", text: $code)
+                    .textInputAutocapitalization(.characters)
+                TextField("Room", text: $room)
+            }
+            Section {
+                HStack(spacing: 6) {
+                    ForEach(0..<7, id: \.self) { index in
+                        let isOn = days.contains(index)
+                        Button {
+                            Haptics.select()
+                            if isOn { days.remove(index) } else { days.insert(index) }
+                        } label: {
+                            Text(Self.dayNames[index].prefix(2))
+                                .font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity, minHeight: 40)
+                                .foregroundStyle(isOn ? Color.onBrand : .primary)
+                                .background(isOn ? Color.primary : Color.track, in: .rect(cornerRadius: 10, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Calendar.current.weekdaySymbols[index])
+                        .accessibilityAddTraits(isOn ? .isSelected : [])
+                    }
                 }
-                if let room = course.room?.nonEmpty { LabeledContent("Room", value: room) }
+                Toggle("Set times", isOn: $hasTime.animation()).tint(palette.toggle)
+                if hasTime {
+                    DatePicker("Starts", selection: $start, displayedComponents: .hourAndMinute)
+                    DatePicker("Ends", selection: $end, displayedComponents: .hourAndMinute)
+                }
+            } header: {
+                Text("When it meets")
+            } footer: {
+                if hasTime && end <= start { Text("The class has to end after it starts.") }
+            }
+            Section("Colour") {
+                HStack(spacing: 12) {
+                    ForEach(Tone.courseTones, id: \.self) { option in
+                        Button {
+                            Haptics.select()
+                            tone = option
+                        } label: {
+                            Circle()
+                                .fill(palette.color(option))
+                                .frame(width: 34, height: 34)
+                                .overlay {
+                                    if option == tone {
+                                        Image(systemName: "checkmark").font(.caption.weight(.heavy)).foregroundStyle(palette.on(option))
+                                    }
+                                }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(option.rawValue.capitalized)
+                        .accessibilityAddTraits(option == tone ? .isSelected : [])
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            RemoveSection(title: "Delete class", footer: "Removes the class from your schedule on every device.") {
+                store.remove("courses", id: course.id, name: course.name)
+                dismiss()
             }
         }
+        .onAppear {
+            name = course.name
+            code = course.code
+            days = Set(course.weekdays)
+            hasTime = course.startTime != nil && course.endTime != nil
+            start = DayKey.dateTime(DayKey.today, course.startTime ?? "10:00")
+            end = DayKey.dateTime(DayKey.today, course.endTime ?? "11:15")
+            room = course.room ?? ""
+            tone = store.tone(of: course)
+        }
+    }
+
+    private func save() {
+        store.update("courses", id: course.id, [
+            "name": .string(name.trimmingCharacters(in: .whitespaces)),
+            "code": .string(code.trimmingCharacters(in: .whitespaces)),
+            "days": days.isEmpty ? .null : .string(days.sorted().map { Self.dayNames[$0] }.joined(separator: ", ")),
+            "start_time": hasTime ? .string(NewItem.timeKey(start)) : .null,
+            "end_time": hasTime ? .string(NewItem.timeKey(end)) : .null,
+            "room": room.trimmingCharacters(in: .whitespaces).isEmpty ? .null : .string(room.trimmingCharacters(in: .whitespaces)),
+            "color": .string(tone.rawValue)
+        ])
     }
 }
