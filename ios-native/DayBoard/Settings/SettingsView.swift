@@ -2,8 +2,9 @@ import SwiftUI
 import PhotosUI
 
 /// Settings, with the same four sections as the web (components/pages/settings.tsx):
-/// Profile, Appearance, Dashboard and General. Everything is saved to `user_settings`, so it
-/// follows the person to dayboard.dev and the Android app.
+/// Profile, Appearance, Dashboard and General. Everything is saved to `user_settings`. Profile and
+/// General follow the person to dayboard.dev and the Android app; Appearance and the Dashboard layout
+/// are kept for the iPhone only (`prefs.ios`, see `DataStore.iPhoneOnlyKeys`).
 struct SettingsView: View {
     @Environment(DataStore.self) private var store
     @Environment(Router.self) private var router
@@ -591,7 +592,7 @@ struct DashboardSettings: View {
                         .buttonStyle(SoftButtonStyle(small: true))
                 }
                 SettingLine(title: "Reset the layout", detail: "Puts every card back where it started") {
-                    Button { store.setWidgets(WidgetSlot.defaults) } label: { Label("Reset", systemImage: "arrow.counterclockwise") }
+                    Button { store.setWidgets(WidgetSlot.iPhoneDefaults) } label: { Label("Reset", systemImage: "arrow.counterclockwise") }
                         .buttonStyle(SoftButtonStyle(small: true))
                 }
             }

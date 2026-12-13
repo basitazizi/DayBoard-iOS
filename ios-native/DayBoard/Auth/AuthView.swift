@@ -94,7 +94,7 @@ struct AuthView: View {
                 .font(.largeTitle.bold())
                 .multilineTextAlignment(.center)
                 .contentTransition(.opacity)
-            Text(setup != nil ? "Save it to an account so it syncs with dayboard.dev and your other devices." : mode == .signIn ? "Sign in to sync your day across your phone, laptop and wall display." : "Free forever. Your classes, tasks and habits in one place.")
+            Text(setup != nil ? "Save it to an account so your classes, tasks and habits sync with dayboard.dev and your other devices." : mode == .signIn ? "Sign in to sync your day across your phone, laptop and wall display." : "Free forever. Your classes, tasks and habits in one place.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

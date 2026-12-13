@@ -302,19 +302,33 @@ final class DataStore {
     var focusGoalMinutes: Int { max(prefs["focusGoalMinutes"]?.intValue ?? 120, 1) }
     var celebrate: Bool { prefs["celebrate"]?.boolValue ?? true }
 
-    var accentKey: String { prefs["accent"]?.stringValue ?? "mono" }
+    // MARK: iPhone look and layout (kept apart from the web and Android)
+
+    /// Look-and-layout settings that belong to the iPhone app only. They live under `prefs.ios`,
+    /// which the web and Android apps don't read and keep unchanged when they save. The web's
+    /// own top-level `accent`, `font`, `widgets` and so on are never read here, so an account
+    /// used on the web or Android first still opens in the native iPhone design.
+    static let iPhoneOnlyKeys: Set<String> = ["accent", "customAccent", "textSize", "font", "density", "backdrop", "widgets"]
+
+    /// The iPhone's own settings (`prefs.ios`); empty until the person changes something here.
+    private var iPhonePrefs: Row { prefs["ios"]?.objectValue ?? [:] }
+
+    var accentKey: String { iPhonePrefs["accent"]?.stringValue ?? "mono" }
     var customAccent: String {
-        let hex = prefs["customAccent"]?.stringValue ?? "#5b4bf5"
+        let hex = iPhonePrefs["customAccent"]?.stringValue ?? "#5b4bf5"
         return hex.range(of: "^#[0-9a-fA-F]{6}$", options: .regularExpression) != nil ? hex : "#5b4bf5"
     }
     var palette: Palette { Palette.named(accentKey, custom: customAccent) }
     /// small, default, large, xlarge
-    var textSize: String { prefs["textSize"]?.stringValue ?? "default" }
+    var textSize: String { iPhonePrefs["textSize"]?.stringValue ?? "default" }
     /// modern, friendly, classic, mono
-    var font: String { prefs["font"]?.stringValue ?? "modern" }
-    var compact: Bool { prefs["density"]?.stringValue == "compact" }
+    var font: String { iPhonePrefs["font"]?.stringValue ?? "modern" }
+    var compact: Bool { iPhonePrefs["density"]?.stringValue == "compact" }
     /// plain, dots, grid, aurora, sunset, ocean, wallpaper
-    var backdrop: String { prefs["backdrop"]?.stringValue ?? "plain" }
+    var backdrop: String { iPhonePrefs["backdrop"]?.stringValue ?? "plain" }
+
+    // MARK: Settings shared with the web and Android
+
     var reminders: Bool { prefs["reminders"]?.boolValue ?? false }
     var reminderLead: Int { [5, 10, 15, 30].contains(prefs["reminderLead"]?.intValue ?? 0) ? prefs["reminderLead"]!.intValue! : 10 }
     var autoPlanStudy: Bool { prefs["autoPlanStudy"]?.boolValue ?? true }
@@ -326,7 +340,8 @@ final class DataStore {
         return (title, date)
     }
 
-    var widgets: [WidgetSlot] { WidgetSlot.normalized(prefs) }
+    /// Today's cards on the iPhone, in order. Separate from the web dashboard's layout.
+    var widgets: [WidgetSlot] { WidgetSlot.normalized(iPhonePrefs, defaults: WidgetSlot.iPhoneDefaults) }
 
     func setWidgets(_ slots: [WidgetSlot]) {
         setPrefs(["widgets": .array(slots.map { .object(["id": .string($0.id.rawValue), "visible": .bool($0.visible), "column": .string($0.column)]) })])
@@ -337,8 +352,17 @@ final class DataStore {
         setPrefs(["countdown": .object(["title": .string(trimmed), "date": .string(date.map { DayKey.key($0) } ?? "")])])
     }
 
+    /// Saves settings. Look-and-layout keys go under `prefs.ios` (iPhone only); everything else,
+    /// such as the clock, week start, reminders and countdown, stays shared with the web and Android.
     func setPrefs(_ patch: Row) {
-        prefs.merge(patch) { _, new in new }
+        var shared = patch.filter { !Self.iPhoneOnlyKeys.contains($0.key) }
+        let iPhoneOnly = patch.filter { Self.iPhoneOnlyKeys.contains($0.key) }
+        if !iPhoneOnly.isEmpty {
+            var ios = iPhonePrefs
+            ios.merge(iPhoneOnly) { _, new in new }
+            shared["ios"] = .object(ios)
+        }
+        prefs.merge(shared) { _, new in new }
         if prefs["version"] == nil { prefs["version"] = .integer(2) }
         DayKey.use24h = clock24
         saveTask?.cancel()
@@ -352,7 +376,7 @@ final class DataStore {
     /// Puts look-and-feel back to the defaults. Profile, data and dashboard countdown stay.
     func resetAppearance() {
         setPrefs(["accent": .string("mono"), "customAccent": .string("#5b4bf5"), "textSize": .string("default"), "font": .string("modern"),
-                  "density": .string("comfortable"), "backdrop": .string("plain"), "widgets": .array(WidgetSlot.defaults.map {
+                  "density": .string("comfortable"), "backdrop": .string("plain"), "widgets": .array(WidgetSlot.iPhoneDefaults.map {
                       .object(["id": .string($0.id.rawValue), "visible": .bool($0.visible), "column": .string($0.column)]) })])
     }
 
@@ -507,9 +531,24 @@ struct WidgetSlot: Identifiable, Hashable {
         .init(id: .note, visible: true, column: "side")
     ]
 
+    /// The iPhone's own starting layout for Today: what's next, today's plan, habits and what's due.
+    /// The other cards are there to turn on in Customize.
+    static let iPhoneDefaults: [WidgetSlot] = [
+        .init(id: .upNext, visible: true, column: "main"),
+        .init(id: .plan, visible: true, column: "main"),
+        .init(id: .habits, visible: true, column: "main"),
+        .init(id: .comingUp, visible: true, column: "main"),
+        .init(id: .focus, visible: false, column: "main"),
+        .init(id: .brief, visible: false, column: "main"),
+        .init(id: .freeTime, visible: false, column: "main"),
+        .init(id: .note, visible: false, column: "main"),
+        .init(id: .countdown, visible: false, column: "main"),
+        .init(id: .quote, visible: false, column: "main")
+    ]
+
     /// Same rules as the web's `normalizePrefs`: known saved slots first, missing ones added from the defaults,
     /// and the old show-habits/focus/notes switches honoured.
-    static func normalized(_ prefs: Backend.Row) -> [WidgetSlot] {
+    static func normalized(_ prefs: Backend.Row, defaults: [WidgetSlot] = WidgetSlot.defaults) -> [WidgetSlot] {
         guard let saved = prefs["widgets"]?.arrayValue else {
             return defaults.map { slot in
                 var slot = slot

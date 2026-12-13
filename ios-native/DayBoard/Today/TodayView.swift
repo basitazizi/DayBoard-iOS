@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Today: the web dashboard's widgets, in the order and with the visibility saved in the account
-/// (`user_settings.prefs.widgets`). Main-column cards come first, then side-column cards, and two
-/// small cards next to each other share a row, exactly like the web and Android app.
+/// Today: the same cards as the web dashboard, in the iPhone's own order and visibility
+/// (`user_settings.prefs.ios.widgets`, separate from the web and Android layout).
+/// Two small cards next to each other share a row.
 struct TodayView: View {
     @Environment(AuthStore.self) private var auth
     @Environment(DataStore.self) private var store
@@ -34,17 +34,16 @@ struct TodayView: View {
     /// Rows of widgets: one wide card, or two small ones side by side.
     private var rows: [[WidgetSlot.Kind]] {
         var result: [[WidgetSlot.Kind]] = []
-        for column in ["main", "side"] {
-            let kinds = store.widgets.filter { $0.column == column && $0.visible && shows($0.id) }.map(\.id)
-            var index = 0
-            while index < kinds.count {
-                if kinds[index].small, index + 1 < kinds.count, kinds[index + 1].small {
-                    result.append([kinds[index], kinds[index + 1]])
-                    index += 2
-                } else {
-                    result.append([kinds[index]])
-                    index += 1
-                }
+        // The iPhone's own order, top to bottom (not the web dashboard's two columns).
+        let kinds = store.widgets.filter { $0.visible && shows($0.id) }.map(\.id)
+        var index = 0
+        while index < kinds.count {
+            if kinds[index].small, index + 1 < kinds.count, kinds[index + 1].small {
+                result.append([kinds[index], kinds[index + 1]])
+                index += 2
+            } else {
+                result.append([kinds[index]])
+                index += 1
             }
         }
         return result

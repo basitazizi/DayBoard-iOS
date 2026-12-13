@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The look (theme, colour, background, font), then reorder and hide Today's widgets, the countdown and time settings.
-/// Everything here is the same setting as on dayboard.dev, so it syncs both ways.
+/// The look and the card layout are for the iPhone only (`prefs.ios`); the clock, week start, focus goal
+/// and countdown are shared with dayboard.dev and Android.
 struct CustomizeTodaySheet: View {
     @Environment(\.palette) private var palette
     @Environment(DataStore.self) private var store
@@ -97,7 +98,7 @@ struct CustomizeTodaySheet: View {
                 } header: {
                     Text("Widgets")
                 } footer: {
-                    Text("Drag to reorder. Your layout is saved to your account and matches dayboard.dev.")
+                    Text("Drag to reorder. This layout is for your iPhone, so it won't change dayboard.dev or the Android app.")
                 }
 
                 if slots.first(where: { $0.id == .countdown })?.visible == true {
@@ -131,7 +132,7 @@ struct CustomizeTodaySheet: View {
 
                 Section {
                     Button("Reset to default layout") {
-                        withAnimation { slots = WidgetSlot.defaults }
+                        withAnimation { slots = WidgetSlot.iPhoneDefaults }
                     }
                 }
             }
