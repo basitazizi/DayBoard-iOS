@@ -412,7 +412,7 @@ struct TodayWidget: View {
             }
             if due.isEmpty {
                 Button {
-                    if store.habits.isEmpty { router.showAdd = true } else { router.open(.habits) }
+                    router.open(.habits)
                 } label: {
                     Label(store.habits.isEmpty ? "Add your first habit" : "None due today", systemImage: store.habits.isEmpty ? "plus" : "checkmark")
                         .font(.subheadline.weight(.semibold))

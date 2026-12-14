@@ -141,11 +141,13 @@ final class DataStore {
 
     // MARK: Changes
 
-    /// Adds a row and shows it right away.
-    func insert(_ table: String, _ row: Row) async throws {
+    /// Adds a row and shows it right away. Returns the saved row, with its new id.
+    @discardableResult
+    func insert(_ table: String, _ row: Row) async throws -> Row {
         let saved = try await Backend.insert(table, row: row, userID: userID)
         raw[table, default: []].insert(saved, at: 0)
         rebuild(table)
+        return saved
     }
 
     /// Saves a change to one row. With `undo`, a bar offers to put the old values back

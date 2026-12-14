@@ -2,6 +2,8 @@ import SwiftUI
 
 /// The + sheet: pick what you're adding, type it, set a time, done.
 /// Kinds pop in one after another when it opens, and the form morphs between kinds.
+/// Habits are added on the Habits screen; this sheet has assignments instead, with their class,
+/// grade weight, focus time, steps and planned focus sessions.
 struct QuickAddSheet: View {
     @Environment(\.palette) private var palette
     @Environment(AuthStore.self) private var auth
@@ -9,7 +11,7 @@ struct QuickAddSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     enum Kind: String, CaseIterable, Identifiable {
-        case task, event, habit, note
+        case task, event, assignment, note
         var id: Self { self }
 
         var label: String { rawValue.capitalized }
@@ -17,7 +19,7 @@ struct QuickAddSheet: View {
             switch self {
             case .task: "checkmark.circle.fill"
             case .event: "calendar"
-            case .habit: "flame.fill"
+            case .assignment: "doc.text.fill"
             case .note: "note.text"
             }
         }
@@ -26,7 +28,7 @@ struct QuickAddSheet: View {
             switch self {
             case .task: "e.g. Finish lab report Friday 5pm"
             case .event: "e.g. Dentist tomorrow 3pm for 1 hour"
-            case .habit: "e.g. Read 20 minutes"
+            case .assignment: "e.g. Lab 5 for CS 210 due Friday"
             case .note: "Title"
             }
         }
@@ -54,9 +56,16 @@ struct QuickAddSheet: View {
     @State private var start = Self.nextHalfHour()
     @State private var end = Self.nextHalfHour().addingTimeInterval(3600)
     @State private var category = "personal"
-    // Habit
-    @State private var habitIcon = "target"
-    @State private var habitDays: Set<Int> = Set(0...6)
+    // Assignment
+    @State private var courseID: String?
+    @State private var assignmentType = "homework"
+    @State private var typePicked = false
+    /// nil = DayBoard's suggestion.
+    @State private var focusMinutes: Int?
+    @State private var gradeWeight: Double = 0
+    @State private var difficulty = 3
+    @State private var addSteps = true
+    @State private var planSessions = true
     // Note
     @State private var noteBody = ""
 
@@ -82,7 +91,7 @@ struct QuickAddSheet: View {
                 VStack(alignment: .leading, spacing: 20) {
                     kindPicker
                     titleField
-                    if let parsed, kind == .task || kind == .event {
+                    if let parsed, kind != .note {
                         understoodRow(parsed)
                             .transition(.opacity.combined(with: .offset(y: -6)))
                     }
@@ -90,7 +99,7 @@ struct QuickAddSheet: View {
                         switch kind {
                         case .task: taskOptions
                         case .event: eventOptions
-                        case .habit: habitOptions
+                        case .assignment: assignmentOptions
                         case .note: noteOptions
                         }
                     }
@@ -140,6 +149,8 @@ struct QuickAddSheet: View {
                     Haptics.select()
                     kind = item
                     kindPicked = true
+                    // Work is rarely due the day it's set; start assignments on tomorrow.
+                    if item == .assignment, dueChoice == .today, parsed?.date == nil { dueChoice = .tomorrow }
                     errorText = nil
                     understand()
                 } label: {
@@ -188,14 +199,20 @@ struct QuickAddSheet: View {
 
     /// Reads the typed line and fills in the day, time and length, so "Dentist tomorrow 3pm" needs no pickers.
     private func understand() {
-        guard kind == .task || kind == .event else { parsed = nil; return }
+        guard kind != .note else { parsed = nil; return }
         let result = QuickParse.parse(title, courses: store.courses)
         parsed = result.found ? result : nil
+        if kind == .assignment, !typePicked, let guess = Self.guessType(title) { assignmentType = guess }
         guard result.found else { return }
         if result.looksLikeEvent, kind == .task, !kindPicked { kind = .event }
         let calendar = Calendar.current
         switch kind {
-        case .task:
+        case .task, .assignment:
+            if kind == .assignment {
+                if let code = result.courseCode {
+                    courseID = store.courses.first { $0.code == code }?.id
+                }
+            }
             if let date = result.date {
                 dueChoice = calendar.isDateInToday(date) ? .today : calendar.isDateInTomorrow(date) ? .tomorrow : .pick
                 dueDate = date
@@ -220,7 +237,7 @@ struct QuickAddSheet: View {
                 .font(.caption.weight(.bold))
                 .foregroundStyle(.secondary)
             FlowRow(spacing: 8) {
-                understoodChip(kind.label, icon: kind == .event ? "calendar" : "checkmark.circle")
+                understoodChip(kind == .assignment ? assignmentType.capitalized : kind.label, icon: kind.icon)
                 if let date = result.date { understoodChip(Self.dayText(date), icon: nil) }
                 if result.hasTime, let date = result.date {
                     let end = date.addingTimeInterval(TimeInterval((result.minutes ?? 0) * 60))
@@ -296,49 +313,241 @@ struct QuickAddSheet: View {
         }
     }
 
-    private var habitOptions: some View {
+    // MARK: Assignment
+
+    static let assignmentTypes = ["homework", "lab", "paper", "project", "quiz", "midterm", "final", "other"]
+
+    /// "Lab 5" is a lab, "Essay draft" a paper, "Chapter 3 quiz" a quiz.
+    static func guessType(_ text: String) -> String? {
+        let lower = text.lowercased()
+        func has(_ words: [String]) -> Bool {
+            words.contains { lower.range(of: "\\b\($0)", options: .regularExpression) != nil }
+        }
+        if has(["midterm"]) { return "midterm" }
+        if has(["final exam", "final"]) { return "final" }
+        if has(["quiz", "test"]) { return "quiz" }
+        if has(["lab"]) { return "lab" }
+        if has(["essay", "paper", "report", "draft"]) { return "paper" }
+        if has(["project", "presentation"]) { return "project" }
+        if has(["homework", "hw", "problem", "pset", "worksheet", "exercise", "reading", "chapter"]) { return "homework" }
+        return nil
+    }
+
+    /// The focus time picked, or DayBoard's suggestion for this kind of work.
+    private var suggestedFocus: Int { store.suggestedMinutes(title: savedTitle, type: assignmentType) }
+    private var focusTotal: Int { focusMinutes ?? suggestedFocus }
+
+    private var plannedSteps: [TaskStep] {
+        addSteps ? DataStore.defaultSteps(for: savedTitle.isEmpty ? assignmentType : "\(savedTitle) \(assignmentType)", totalMinutes: focusTotal) : []
+    }
+
+    /// Focus sessions in free time before the due day (same planner as "Plan sessions" in Tasks).
+    private var plannedSessions: [(String, Int, Int)] {
+        guard planSessions, let due else { return [] }
+        return store.planStudySessions(dueDate: NewItem.dateKey(due), totalMinutes: focusTotal, maxSessions: 3)
+    }
+
+    private var assignmentOptions: some View {
         VStack(alignment: .leading, spacing: 16) {
-            OptionSection("Icon") {
-                HStack(spacing: 10) {
-                    ForEach([("target", "target"), ("dumbbell", "dumbbell.fill"), ("book", "book.fill"), ("droplet", "drop.fill"), ("leaf", "leaf.fill")], id: \.0) { value, symbol in
-                        Button {
-                            Haptics.select()
-                            habitIcon = value
-                        } label: {
-                            Image(systemName: symbol)
-                                .font(.title3)
-                                .frame(width: 48, height: 48)
-                                .foregroundStyle(habitIcon == value ? palette.onAccent : Color.primary)
-                                .background(habitIcon == value ? AnyShapeStyle(palette.accent) : AnyShapeStyle(Color(.tertiarySystemFill)), in: .circle)
+            OptionSection("Class") {
+                if store.courses.isEmpty {
+                    Label("Add your classes in School to pick one here.", systemImage: "graduationcap")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                } else {
+                    FlowRow(spacing: 8) {
+                        ForEach(store.courses) { course in
+                            pill(course.code.nonEmpty ?? course.name, on: courseID == course.id, dot: palette.color(store.tone(of: course))) {
+                                courseID = courseID == course.id ? nil : course.id
+                            }
                         }
-                        .buttonStyle(PressableStyle())
-                        .accessibilityLabel(value)
                     }
                 }
             }
-            OptionSection("Repeat on") {
-                HStack(spacing: 6) {
-                    ForEach(0..<7, id: \.self) { day in
-                        let on = habitDays.contains(day)
-                        Button {
-                            Haptics.select()
-                            if on, habitDays.count > 1 { habitDays.remove(day) } else { habitDays.insert(day) }
-                        } label: {
-                            Text(Calendar.current.veryShortWeekdaySymbols[day])
-                                .font(.subheadline.weight(.semibold))
-                                .frame(maxWidth: .infinity, minHeight: 40)
-                                .foregroundStyle(on ? palette.onAccent : .primary)
-                                .background(on ? AnyShapeStyle(palette.accent) : AnyShapeStyle(Color(.tertiarySystemFill)), in: .circle)
+
+            OptionSection("Type") {
+                FlowRow(spacing: 8) {
+                    ForEach(Self.assignmentTypes, id: \.self) { type in
+                        pill(type.capitalized, on: assignmentType == type) {
+                            assignmentType = type
+                            typePicked = true
                         }
-                        .buttonStyle(PressableStyle())
-                        .accessibilityLabel(Calendar.current.weekdaySymbols[day])
-                        .accessibilityAddTraits(on ? .isSelected : [])
                     }
                 }
-                Text(habitDays.count == 7 ? "Every day" : "\(habitDays.count) days a week")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
             }
+
+            OptionSection("Due") {
+                ChipRow(options: DueChoice.allCases, selection: $dueChoice, tint: kind.tint) { $0.rawValue }
+                if dueChoice == .pick {
+                    DatePicker("Date", selection: $dueDate, in: Date.now..., displayedComponents: .date)
+                        .datePickerStyle(.compact)
+                }
+                if dueChoice != .none {
+                    Toggle("Set a time", isOn: $hasTime.animation()).tint(palette.toggle)
+                    if hasTime {
+                        DatePicker("Time", selection: $dueDate, displayedComponents: .hourAndMinute)
+                    }
+                }
+            }
+
+            OptionSection("Focus time") {
+                FlowRow(spacing: 8) {
+                    ForEach([30, 45, 60, 90, 120, 180, 240], id: \.self) { minutes in
+                        pill(Estimates.label(minutes), on: focusTotal == minutes,
+                             icon: focusMinutes == nil && suggestedFocus == minutes ? "sparkles" : nil) {
+                            focusMinutes = minutes
+                        }
+                    }
+                }
+                Text(focusMinutes == nil ? "Suggested for this kind of work. Tap to change it."
+                                         : "About \(Estimates.label(focusTotal)) of focused work.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+
+            OptionSection("Grade") {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Worth")
+                        Spacer()
+                        Text(gradeWeight == 0 ? "Not set" : "\(Int(gradeWeight))% of the grade")
+                            .foregroundStyle(.secondary)
+                            .contentTransition(.numericText())
+                    }
+                    Slider(value: $gradeWeight, in: 0...50, step: 5)
+                        .tint(palette.accent)
+                        .accessibilityValue(gradeWeight == 0 ? "Not set" : "\(Int(gradeWeight)) percent")
+                }
+                HStack {
+                    Text("Difficulty")
+                    Spacer()
+                    HStack(spacing: 6) {
+                        ForEach(1...5, id: \.self) { level in
+                            Button {
+                                Haptics.select()
+                                difficulty = level
+                            } label: {
+                                Circle()
+                                    .fill(level <= difficulty ? palette.accent : Color(.tertiarySystemFill))
+                                    .frame(width: 22, height: 22)
+                                    .frame(width: 32, height: 32)
+                                    .contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Difficulty")
+                    .accessibilityValue(["Very easy", "Easy", "Medium", "Hard", "Very hard"][difficulty - 1])
+                    .accessibilityAdjustableAction { direction in
+                        switch direction {
+                        case .increment: difficulty = min(5, difficulty + 1)
+                        case .decrement: difficulty = max(1, difficulty - 1)
+                        @unknown default: break
+                        }
+                    }
+                }
+            }
+
+            OptionSection("Plan it for me") {
+                let steps = DataStore.defaultSteps(for: savedTitle.isEmpty ? assignmentType : "\(savedTitle) \(assignmentType)", totalMinutes: focusTotal)
+                if !steps.isEmpty {
+                    Toggle(isOn: $addSteps.animation()) {
+                        Label("Break it into steps", systemImage: "list.number")
+                    }
+                    .tint(palette.toggle)
+                    if addSteps {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(steps) { step in
+                                HStack(spacing: 8) {
+                                    Image(systemName: "circle").font(.caption).foregroundStyle(.secondary)
+                                    Text(step.title).font(.subheadline)
+                                    Spacer(minLength: 4)
+                                    if let minutes = step.minutes {
+                                        Text(Estimates.label(minutes)).font(.footnote).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.leading, 4)
+                    }
+                }
+                Toggle(isOn: $planSessions.animation()) {
+                    Label("Plan focus sessions", systemImage: "calendar.badge.clock")
+                }
+                .tint(palette.toggle)
+                .disabled(due == nil)
+                if planSessions {
+                    if due == nil {
+                        Text("Pick a due day and DayBoard finds free time before it.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } else if plannedSessions.isEmpty {
+                        Text("No free time before it's due. You can still add focus time on your timeline.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } else {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(Array(plannedSessions.enumerated()), id: \.offset) { _, session in
+                                HStack(spacing: 8) {
+                                    Image(systemName: "sparkles").font(.caption).foregroundStyle(palette.accent)
+                                    Text(DayKey.relativeLabel(session.0)).font(.subheadline.weight(.semibold))
+                                    Text("\(DayKey.timeLabel(session.1)) – \(DayKey.timeLabel(session.2))").font(.subheadline).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .padding(.leading, 4)
+                        Text("Added to your timeline. Move or remove any of them later.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+
+    /// A small selectable pill, with an optional colour dot or icon.
+    private func pill(_ text: String, on: Bool, dot: Color? = nil, icon: String? = nil, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.select()
+            withAnimation(.snappy) { action() }
+        } label: {
+            HStack(spacing: 6) {
+                if let dot { Circle().fill(dot).frame(width: 8, height: 8) }
+                if let icon { Image(systemName: icon).font(.caption.weight(.bold)) }
+                Text(text).lineLimit(1)
+            }
+            .font(.subheadline.weight(.semibold))
+            .padding(.horizontal, 14)
+            .frame(minHeight: 36)
+            .foregroundStyle(on ? palette.onAccent : .primary)
+            .background(on ? AnyShapeStyle(palette.accent) : AnyShapeStyle(Color(.tertiarySystemFill)), in: .capsule)
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    /// Saves the assignment with the same columns the web writes, then its planned focus sessions.
+    private func saveAssignment() async throws {
+        let minutes = focusTotal
+        let row: Backend.Row = [
+            "title": .string(savedTitle),
+            "course_id": courseID.map { .string($0) } ?? .null,
+            "assignment_type": .string(assignmentType),
+            "due_date": due.map { .string(NewItem.dateKey($0)) } ?? .null,
+            "due_time": (hasTime ? due : nil).map { .string(NewItem.timeKey($0)) } ?? .null,
+            "estimated_minutes": .integer(minutes),
+            "actual_minutes": .integer(0),
+            "grade_weight": gradeWeight > 0 ? .double(gradeWeight) : .null,
+            "difficulty": .integer(difficulty),
+            "steps": TaskStep.json(plannedSteps),
+            "status": .string("not_started")
+        ]
+        let sessions = plannedSessions
+        let saved = try await store.insert("assignments", row)
+        guard let id = saved["id"]?.stringValue else { return }
+        for (day, start, end) in sessions {
+            try? await store.insert("events", [
+                "title": .string(savedTitle), "event_date": .string(day),
+                "start_time": .string(TodayWidget.time(start)), "end_time": .string(TodayWidget.time(end)),
+                "category": .string("study"), "priority": .string("medium"), "repeat_type": .string("never"),
+                "linked_task_id": .string(id), "auto_planned": .bool(true), "all_day": .bool(false)
+            ])
         }
     }
 
@@ -355,8 +564,18 @@ struct QuickAddSheet: View {
 
     /// The title to save: without the day and time words when they were understood.
     private var savedTitle: String {
-        guard kind == .task || kind == .event, let cleaned = parsed?.title, !cleaned.isEmpty, parsed?.date != nil || parsed?.minutes != nil else { return trimmedTitle }
-        return cleaned
+        var title = trimmedTitle
+        if kind != .note, let cleaned = parsed?.title, !cleaned.isEmpty, parsed?.date != nil || parsed?.minutes != nil { title = cleaned }
+        // An assignment already shows its class, so "Lab 5 for CS 210" is saved as "Lab 5".
+        if kind == .assignment, courseID != nil, let code = parsed?.courseCode {
+            let letters = code.filter { $0.isLetter || $0.isNumber }.map { NSRegularExpression.escapedPattern(for: String($0)) }
+            let pattern = #"(?i)\s*\b(for|in)?\s*"# + letters.joined(separator: #"\s*"#) + #"\b"#
+            let stripped = title.replacingOccurrences(of: pattern, with: " ", options: .regularExpression)
+                .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+            if !stripped.isEmpty { title = stripped }
+        }
+        return title
     }
 
     private var addButton: some View {
@@ -389,22 +608,23 @@ struct QuickAddSheet: View {
         .animation(.smooth(duration: 0.2), value: trimmedTitle.isEmpty)
     }
 
-    private var newItem: NewItem {
+    /// The due date picked with the chips, with the time if one is set.
+    private var due: Date? {
+        switch dueChoice {
+        case .none: nil
+        case .today: Self.combine(day: .now, time: dueDate)
+        case .tomorrow: Self.combine(day: Calendar.current.date(byAdding: .day, value: 1, to: .now)!, time: dueDate)
+        case .pick: dueDate
+        }
+    }
+
+    /// Assignments are saved by `saveAssignment`.
+    private var newItem: NewItem? {
         switch kind {
-        case .task:
-            let due: Date? = switch dueChoice {
-            case .none: nil
-            case .today: Self.combine(day: .now, time: dueDate)
-            case .tomorrow: Self.combine(day: Calendar.current.date(byAdding: .day, value: 1, to: .now)!, time: dueDate)
-            case .pick: dueDate
-            }
-            return .task(title: savedTitle, due: due, hasTime: hasTime, priority: priority)
-        case .event:
-            return .event(title: savedTitle, start: start, end: end, category: category)
-        case .habit:
-            return .habit(name: trimmedTitle, icon: habitIcon, days: habitDays)
-        case .note:
-            return .note(title: trimmedTitle, content: noteBody)
+        case .task: .task(title: savedTitle, due: due, hasTime: hasTime, priority: priority)
+        case .event: .event(title: savedTitle, start: start, end: end, category: category)
+        case .assignment: nil
+        case .note: .note(title: trimmedTitle, content: noteBody)
         }
     }
 
@@ -413,7 +633,11 @@ struct QuickAddSheet: View {
         saving = true
         defer { saving = false }
         do {
-            try await store.insert(newItem.table, newItem.row)
+            if let newItem {
+                try await store.insert(newItem.table, newItem.row)
+            } else {
+                try await saveAssignment()
+            }
             Haptics.success()
             titleFocused = false
             withAnimation(.spring(response: 0.4, dampingFraction: 0.7)) { saved = true }
