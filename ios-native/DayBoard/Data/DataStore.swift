@@ -52,6 +52,8 @@ final class DataStore {
     private var raw: [String: [Row]] = [:]
     private var removalTask: Task<Void, Never>?
     private var saveTask: Task<Void, Never>?
+    /// The latest change being saved, so a Live Activity button can wait for it.
+    @ObservationIgnored private(set) var lastSave: Task<Void, Never>?
 
     static let tables = ["tasks", "events", "courses", "assignments", "exams", "habits", "habit_logs", "notes"]
 
@@ -165,7 +167,7 @@ final class DataStore {
         }
         raw[table]![index].merge(patch) { _, new in new }
         rebuild(table)
-        Task {
+        lastSave = Task {
             do { try await Backend.update(table, id: id, patch: patch, userID: userID) }
             catch {
                 raw[table] = before

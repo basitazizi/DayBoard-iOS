@@ -8,15 +8,56 @@
 
 /* Begin PBXBuildFile section */
 		DB0000000000000000000001 /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = DB0000000000000000000020 /* Supabase */; };
+		DB0000000000000000000040 /* DayBoardWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = DB0000000000000000000041 /* DayBoardWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		DB000000000000000000004A /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DB000000000000000000000A /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = DB0000000000000000000045;
+			remoteInfo = DayBoardWidgets;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		DB0000000000000000000049 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				DB0000000000000000000040 /* DayBoardWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		DB0000000000000000000002 /* DayBoard.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DayBoard.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DB0000000000000000000030 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		DB0000000000000000000041 /* DayBoardWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = DayBoardWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		DB0000000000000000000042 /* Widgets-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Widgets-Info.plist"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		DB0000000000000000000003 /* DayBoard */ = {isa = PBXFileSystemSynchronizedRootGroup; path = DayBoard; sourceTree = "<group>"; };
+		DB0000000000000000000003 /* DayBoard */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = DayBoard;
+			sourceTree = "<group>";
+		};
+		DB0000000000000000000043 /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		DB0000000000000000000044 /* DayBoardWidgets */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = DayBoardWidgets;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -28,6 +69,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		DB0000000000000000000047 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -35,7 +83,10 @@
 			isa = PBXGroup;
 			children = (
 				DB0000000000000000000030 /* Info.plist */,
+				DB0000000000000000000042 /* Widgets-Info.plist */,
 				DB0000000000000000000003 /* DayBoard */,
+				DB0000000000000000000043 /* Shared */,
+				DB0000000000000000000044 /* DayBoardWidgets */,
 				DB0000000000000000000006 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -44,6 +95,7 @@
 			isa = PBXGroup;
 			children = (
 				DB0000000000000000000002 /* DayBoard.app */,
+				DB0000000000000000000041 /* DayBoardWidgets.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -58,13 +110,16 @@
 				DB0000000000000000000008 /* Sources */,
 				DB0000000000000000000004 /* Frameworks */,
 				DB0000000000000000000009 /* Resources */,
+				DB0000000000000000000049 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				DB000000000000000000004B /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				DB0000000000000000000003 /* DayBoard */,
+				DB0000000000000000000043 /* Shared */,
 			);
 			name = DayBoard;
 			packageProductDependencies = (
@@ -73,6 +128,27 @@
 			productName = DayBoard;
 			productReference = DB0000000000000000000002 /* DayBoard.app */;
 			productType = "com.apple.product-type.application";
+		};
+		DB0000000000000000000045 /* DayBoardWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DB000000000000000000004C /* Build configuration list for PBXNativeTarget "DayBoardWidgets" */;
+			buildPhases = (
+				DB0000000000000000000046 /* Sources */,
+				DB0000000000000000000047 /* Frameworks */,
+				DB0000000000000000000048 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				DB0000000000000000000043 /* Shared */,
+				DB0000000000000000000044 /* DayBoardWidgets */,
+			);
+			name = DayBoardWidgets;
+			productName = DayBoardWidgets;
+			productReference = DB0000000000000000000041 /* DayBoardWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -85,6 +161,9 @@
 				LastUpgradeCheck = 2720;
 				TargetAttributes = {
 					DB0000000000000000000007 = {
+						CreatedOnToolsVersion = 27.2;
+					};
+					DB0000000000000000000045 = {
 						CreatedOnToolsVersion = 27.2;
 					};
 				};
@@ -107,12 +186,20 @@
 			projectRoot = "";
 			targets = (
 				DB0000000000000000000007 /* DayBoard */,
+				DB0000000000000000000045 /* DayBoardWidgets */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		DB0000000000000000000009 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DB0000000000000000000048 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -129,7 +216,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		DB0000000000000000000046 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		DB000000000000000000004B /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = DB0000000000000000000045 /* DayBoardWidgets */;
+			targetProxy = DB000000000000000000004A /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		DB0000000000000000000011 /* Debug */ = {
@@ -185,6 +287,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = K66GFBM72Y;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
@@ -213,6 +316,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = K66GFBM72Y;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
@@ -226,6 +330,58 @@
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.dayboard.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		DB000000000000000000004D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = K66GFBM72Y;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Widgets-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = DayBoard;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.dayboard.app.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		DB000000000000000000004E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = K66GFBM72Y;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Widgets-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = DayBoard;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.dayboard.app.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -251,6 +407,15 @@
 			buildConfigurations = (
 				DB0000000000000000000013 /* Debug */,
 				DB0000000000000000000014 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		DB000000000000000000004C /* Build configuration list for PBXNativeTarget "DayBoardWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DB000000000000000000004D /* Debug */,
+				DB000000000000000000004E /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

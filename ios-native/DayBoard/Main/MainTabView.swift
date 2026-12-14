@@ -65,6 +65,7 @@ struct MainTabView: View {
                 .modifier(LookAndFeel())
         }
         .environment(router)
+        .modifier(LiveActivitySync())
         .modifier(LookAndFeel())
     }
 }

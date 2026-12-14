@@ -170,6 +170,7 @@ struct FocusSessionView: View {
     @State private var segmentStart = Date.now
     @State private var waiting = false
     @State private var confirmEnd = false
+    @State private var finished = false
 
     private var length: TimeInterval { TimeInterval((onBreak ? timer.rest : timer.focus) * 60) }
 
@@ -215,7 +216,10 @@ struct FocusSessionView: View {
         }
         .background(Color.page.ignoresSafeArea())
         .onAppear { begin() }
-        .onDisappear { UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["dayboard-focus"]) }
+        .onDisappear {
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["dayboard-focus"])
+            LiveActivities.shared.setFocus(nil)
+        }
         .confirmationDialog("End this session?", isPresented: $confirmEnd, titleVisibility: .visible) {
             Button("Save and end") { finish() }
             Button("Discard", role: .destructive) { done(nil) }
@@ -239,9 +243,23 @@ struct FocusSessionView: View {
 
     private func startSegment() {
         waiting = false
+        pausedRemaining = nil
         segmentStart = .now
         endsAt = .now.addingTimeInterval(length)
         notify(at: endsAt)
+        showLive()
+    }
+
+    /// Puts this round on the Lock Screen and in the Dynamic Island.
+    private func showLive() {
+        let tint = store.liveTint(onBreak ? .green : .accent)
+        let title = timer.reason ?? store.tasks.first { $0.id == timer.taskID }?.title ?? "Focus session"
+        var item = DayBoardActivity.Item(
+            id: "focus-\(timer.id)", title: onBreak ? "Break" : title, detail: onBreak ? title : "Focus",
+            label: "Focus", icon: onBreak ? "cup.and.saucer.fill" : "timer", time: "Round \(round) of \(timer.rounds)",
+            start: segmentStart, end: endsAt, tintLight: tint.light, tintDark: tint.dark)
+        item.pausedSeconds = waiting ? Int(length) : pausedRemaining.map { Int($0.rounded(.up)) }
+        LiveActivities.shared.setFocus(.init(item: item, done: { await finish()?.value }, skip: { waiting ? next() : skip() }))
     }
 
     private func notify(at date: Date) {
@@ -270,9 +288,11 @@ struct FocusSessionView: View {
             pausedRemaining = max(0, endsAt.timeIntervalSinceNow)
             UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["dayboard-focus"])
         }
+        showLive()
     }
 
     private func phaseEnded() {
+        guard !finished else { return }
         Haptics.success()
         if !onBreak {
             focusedSeconds += length
@@ -282,7 +302,7 @@ struct FocusSessionView: View {
             onBreak = false
             round += 1
         }
-        if timer.autoStart { startSegment() } else { waiting = true }
+        if timer.autoStart { startSegment() } else { waiting = true; showLive() }
     }
 
     private func next() { startSegment() }
@@ -302,12 +322,16 @@ struct FocusSessionView: View {
         }
     }
 
-    private func finish() {
+    /// Saves the session. Returns the save, so the Live Activity's Done can wait for it.
+    @discardableResult private func finish() -> Task<Void, Never>? {
+        guard !finished else { return nil }
+        finished = true
         let seconds = Int(totalFocused())
-        guard seconds >= 60 else { done(nil); return }
+        LiveActivities.shared.setFocus(nil)
+        guard seconds >= 60 else { done(nil); return nil }
         let record = FocusRecord(id: timer.id, startedAt: startedAt, focusedSeconds: seconds, taskID: timer.taskID, reason: timer.reason)
         store.celebrate()
-        Task {
+        return Task {
             do {
                 try await FocusHistory.save(record, ended: .now, plannedMinutes: timer.focus, breakMinutes: timer.rest, rounds: timer.rounds, sound: "none", userID: store.userID)
                 store.show(message: "Saved \(seconds / 60) min of focus")

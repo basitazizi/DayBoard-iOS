@@ -2,8 +2,16 @@ import SwiftUI
 
 @main
 struct DayBoardApp: App {
-    @State private var auth = AuthStore()
-    @State private var store = DataStore()
+    @State private var auth: AuthStore
+    @State private var store: DataStore
+
+    init() {
+        let auth = AuthStore(), store = DataStore()
+        _auth = State(initialValue: auth)
+        _store = State(initialValue: store)
+        // Set up here because a Live Activity button can start the app without showing a screen.
+        LiveActivities.shared.configure(auth: auth, store: store)
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -53,6 +61,9 @@ struct RootView: View {
         }
         .animation(.smooth(duration: 0.45), value: auth.state)
         .preferredColorScheme(appearance.scheme)
+        .onChange(of: auth.state) { _, state in
+            if state == .signedOut { Task { await LiveActivities.shared.end() } }
+        }
     }
 
     private func finish() {
