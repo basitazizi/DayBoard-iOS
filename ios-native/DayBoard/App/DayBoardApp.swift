@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 @main
 struct DayBoardApp: App {
@@ -11,6 +12,8 @@ struct DayBoardApp: App {
         _store = State(initialValue: store)
         // Set up here because a Live Activity button can start the app without showing a screen.
         LiveActivities.shared.configure(auth: auth, store: store)
+        // A focus session doesn't survive the app being closed, so neither should its alert.
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Reminders.focusID])
     }
 
     var body: some Scene {

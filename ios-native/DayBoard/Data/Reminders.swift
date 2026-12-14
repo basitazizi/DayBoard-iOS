@@ -4,6 +4,9 @@ import UserNotifications
 /// "Remind me before things start" (web Settings → Reminders): a local notification a few minutes
 /// before classes, events, exams, study sessions and timed deadlines. Rescheduled whenever data loads.
 enum Reminders {
+    /// The "Focus round done" alert. The focus timer sets and clears it, so refreshing reminders leaves it alone.
+    static let focusID = "dayboard-focus"
+
     enum Status { case unknown, granted, denied }
 
     static func status() async -> Status {
@@ -22,7 +25,7 @@ enum Reminders {
     /// Replaces DayBoard's pending reminders with ones for the next week (iOS keeps at most 64).
     static func reschedule(_ store: DataStore) async {
         let center = UNUserNotificationCenter.current()
-        let pending = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix("dayboard-") }
+        let pending = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix("dayboard-") && $0 != focusID }
         center.removePendingNotificationRequests(withIdentifiers: pending)
         guard store.reminders, await status() == .granted else { return }
 

@@ -217,7 +217,7 @@ struct FocusSessionView: View {
         .background(Color.page.ignoresSafeArea())
         .onAppear { begin() }
         .onDisappear {
-            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["dayboard-focus"])
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Reminders.focusID])
             LiveActivities.shared.setFocus(nil)
         }
         .confirmationDialog("End this session?", isPresented: $confirmEnd, titleVisibility: .visible) {
@@ -268,7 +268,7 @@ struct FocusSessionView: View {
         content.body = onBreak ? "Ready for the next round?" : "Nice work. Take a break."
         content.sound = .default
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, date.timeIntervalSinceNow), repeats: false)
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "dayboard-focus", content: content, trigger: trigger))
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: Reminders.focusID, content: content, trigger: trigger))
     }
 
     private func totalFocused() -> TimeInterval {
@@ -286,7 +286,7 @@ struct FocusSessionView: View {
             notify(at: endsAt)
         } else {
             pausedRemaining = max(0, endsAt.timeIntervalSinceNow)
-            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["dayboard-focus"])
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Reminders.focusID])
         }
         showLive()
     }
