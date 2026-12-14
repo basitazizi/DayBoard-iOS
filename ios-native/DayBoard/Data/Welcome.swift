@@ -43,17 +43,17 @@ extension DataStore {
         let today = DayKey.key(now)
         let tomorrow = DayKey.adding(1, to: today)
         let minute = Self.minutes(of: now)
-        let agenda = agenda(on: today)
-        let timed = agenda.filter { $0.start != nil && !$0.done }
+        let todayItems = agenda(on: today)
+        let timed = todayItems.filter { $0.start != nil && !$0.done }
         let current = timed.first { $0.start! <= minute && ($0.end ?? $0.start!) > minute }
         let next = timed.first { $0.start! > minute }
-        let openWork = agenda.filter { $0.canComplete && !$0.done }
+        let openWork = todayItems.filter { $0.canComplete && !$0.done }
         let overdue = workItems(now: now).filter { $0.overdue && !$0.done }
         let weekday = DayKey.weekday(now)
         let habitsLeft = habits.filter { $0.isDue(on: weekday) && !isHabitDone($0, on: today) }
         let examToday = exams.first { $0.examDate == today && $0.score == nil }
         let examTomorrow = exams.first { $0.examDate == tomorrow && $0.score == nil }
-        let dayDone = !agenda.isEmpty && openWork.isEmpty && current == nil && next == nil
+        let dayDone = !todayItems.isEmpty && openWork.isEmpty && current == nil && next == nil
         let late = scene == .evening || scene == .night
         var usedNext = false
 
@@ -84,10 +84,10 @@ extension DataStore {
             } else {
                 message.line = "Day complete. Everything's checked off."
             }
-        } else if agenda.isEmpty {
+        } else if todayItems.isEmpty {
             message.line = late ? "A quiet day. Rest up." : "Nothing planned yet. A good day to get ahead."
         } else if scene == .morning {
-            let count = agenda.count
+            let count = todayItems.count
             message.line = "\(count) thing\(count == 1 ? "" : "s") today" + (next.map { ", first up \($0.title)\(at($0))" } ?? "") + "."
             usedNext = next != nil
         } else if !openWork.isEmpty {
