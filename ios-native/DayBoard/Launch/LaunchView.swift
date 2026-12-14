@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Plays on every cold start: the logo tile springs in, the agenda rows pop and the "D" draws,
-/// then the logo lifts away into the app. Returning people also get a "Welcome back" line.
+/// Plays on every cold start. First-time people see the logo tile spring in and the "D" draw,
+/// then the logo lifts away into the app. Returning people get the time-of-day welcome instead.
 /// About a second; shorter with Reduce Motion on.
 struct LaunchView: View {
     var onFinished: () -> Void
@@ -24,7 +24,19 @@ struct LaunchView: View {
         }
     }
 
+    /// Decided once when the app opens, so the screen doesn't switch halfway through.
+    @State private var returning = UserDefaults.standard.bool(forKey: "hasOnboarded")
+
     var body: some View {
+        if returning {
+            // People who've used the app before get the time-of-day welcome (WelcomeScreen.swift).
+            WelcomeScreen(onFinished: onFinished)
+        } else {
+            logo
+        }
+    }
+
+    private var logo: some View {
         ZStack {
             Color.launchBackground.ignoresSafeArea()
             VStack(spacing: 22) {
