@@ -44,7 +44,18 @@ struct TasksView: View {
             }
         }
         let groups = Self.order.compactMap { label -> (String, [WorkItem])? in
-            let items = visible.filter { group($0, today: today) == label }
+            var items = visible.filter { group($0, today: today) == label }
+            // Finished work: the most recently checked off first.
+            if label == "Done" {
+                items = items.enumerated().sorted { a, b in
+                    switch (a.element.finishedAt, b.element.finishedAt) {
+                    case let (x?, y?): x > y
+                    case (_?, nil): true
+                    case (nil, _?): false
+                    case (nil, nil): a.offset < b.offset
+                    }
+                }.map(\.element)
+            }
             return items.isEmpty ? nil : (label, items)
         }
 

@@ -298,6 +298,7 @@ final class DataStore {
 
     func setAssignmentDone(_ item: AssignmentItem, _ done: Bool, undo: Bool = false) {
         if done { Haptics.success(); celebrate() } else { Haptics.tap() }
+        DoneTimes.set(done ? .now : nil, for: item.id)
         update("assignments", id: item.id, ["status": .string(done ? "submitted" : "not_started")],
                undo: undo ? (done ? "Submitted: \u{201C}\(item.title)\u{201D}" : "Marked not submitted") : nil)
     }

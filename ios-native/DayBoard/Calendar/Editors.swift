@@ -373,7 +373,10 @@ struct AssignmentEditor: View {
             "notes": notes.isEmpty ? .null : .string(notes)
         ]
         // Graded work keeps its "graded" status; only the submitted switch changes it.
-        if submitted != item.isDone { patch["status"] = .string(submitted ? "submitted" : "not_started") }
+        if submitted != item.isDone {
+            patch["status"] = .string(submitted ? "submitted" : "not_started")
+            DoneTimes.set(submitted ? .now : nil, for: item.id)
+        }
         store.update("assignments", id: item.id, patch)
     }
 }

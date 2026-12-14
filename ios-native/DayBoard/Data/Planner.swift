@@ -26,6 +26,8 @@ struct WorkItem: Identifiable, Hashable {
     var tone: Tone = .neutral
     var urgency: Tone = .neutral
     var reason = ""
+    /// When it was checked off, for listing the most recently finished first.
+    var finishedAt: Date?
 
     var isTask: Bool { if case .task = kind { return true }; return false }
 }
@@ -174,6 +176,7 @@ extension DataStore {
                 estimatedMinutes: task.estimatedMinutes ?? 0,
                 score: Self.priorityScore(priority: task.priority, status: task.status, distance: distance), imported: false)
             item.dueTime = task.dueTime
+            item.finishedAt = done ? DoneTimes.parse(task.completedAt) : nil
             item.inProgress = task.status == "in_progress"
             item.steps = steps
             item.progress = done ? 1 : steps.isEmpty ? Double(task.progressPercent ?? 0) / 100 : Double(steps.filter(\.done).count) / Double(steps.count)
@@ -206,6 +209,7 @@ extension DataStore {
                 score: Self.priorityScore(priority: heavy ? "high" : "medium", status: status, distance: distance) + min((assignment.gradeWeight ?? 0) * 2, 40),
                 imported: assignment.isImported)
             item.dueTime = assignment.dueTime
+            item.finishedAt = done ? DoneTimes.date(for: assignment.id) ?? DoneTimes.parse(assignment.updatedAt) : nil
             item.inProgress = assignment.status == "in_progress"
             item.steps = steps
             item.progress = done ? 1 : !steps.isEmpty ? Double(steps.filter(\.done).count) / Double(steps.count) : item.inProgress ? 0.5 : 0

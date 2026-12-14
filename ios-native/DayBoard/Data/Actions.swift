@@ -147,3 +147,27 @@ enum Estimates {
         return minutes % 60 == 0 ? "\(minutes / 60)h" : "\(minutes / 60)h \(minutes % 60)m"
     }
 }
+
+/// When each assignment was marked submitted. Tasks save this in `completed_at`; assignments have
+/// no such column, so the iPhone keeps the time itself to list the latest submitted first.
+enum DoneTimes {
+    private static let key = "assignment-done-times"
+
+    static func date(for id: String) -> Date? {
+        (UserDefaults.standard.dictionary(forKey: key)?[id] as? Double).map(Date.init(timeIntervalSince1970:))
+    }
+
+    static func set(_ date: Date?, for id: String) {
+        var all = UserDefaults.standard.dictionary(forKey: key) ?? [:]
+        all[id] = date?.timeIntervalSince1970
+        UserDefaults.standard.set(all, forKey: key)
+    }
+
+    /// Database timestamps, with or without fractions of a second.
+    static func parse(_ text: String?) -> Date? {
+        guard let text else { return nil }
+        let precise = ISO8601DateFormatter()
+        precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return precise.date(from: text) ?? ISO8601DateFormatter().date(from: text)
+    }
+}

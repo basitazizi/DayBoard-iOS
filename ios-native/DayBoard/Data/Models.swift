@@ -122,6 +122,7 @@ struct AssignmentItem: Codable, Identifiable, Hashable {
     var actualMinutes: Int?
     var notes: String?
     var steps: [TaskStep]?
+    var updatedAt: String?
 
     var isDone: Bool { status == "submitted" || status == "graded" }
     var isImported: Bool { source != nil }
