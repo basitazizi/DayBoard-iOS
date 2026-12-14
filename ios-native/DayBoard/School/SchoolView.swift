@@ -5,6 +5,7 @@ struct SchoolView: View {
     @Environment(AuthStore.self) private var auth
     @Environment(DataStore.self) private var store
     @State private var opened: AgendaEntry?
+    @State private var addingClass = false
 
     var body: some View {
         let today = DayKey.today
@@ -12,9 +13,18 @@ struct SchoolView: View {
         let open = store.assignments.filter { !$0.isDone }.sorted { ($0.dueDate ?? "9999") < ($1.dueDate ?? "9999") }
         List {
                 if store.courses.isEmpty && exams.isEmpty && open.isEmpty {
-                    ContentUnavailableView("No classes yet", systemImage: "graduationcap",
-                                           description: Text("Add your classes on dayboard.dev or connect Canvas there, and they'll appear here."))
-                        .listRowBackground(Color.clear)
+                    ContentUnavailableView {
+                        Label("No classes yet", systemImage: "graduationcap")
+                    } description: {
+                        Text("Add your classes and they'll show up on your timeline on the days they meet.")
+                    } actions: {
+                        Button("Add a class", systemImage: "plus") {
+                            Haptics.tap()
+                            addingClass = true
+                        }
+                        .buttonStyle(.glassProminent)
+                    }
+                    .listRowBackground(Color.clear)
                 }
                 if !exams.isEmpty {
                     Section("Exams") {
@@ -60,7 +70,16 @@ struct SchoolView: View {
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             .refreshable { await store.load(userID: auth.userID) }
             .navigationTitle("School")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Add a class", systemImage: "plus") {
+                        Haptics.tap()
+                        addingClass = true
+                    }
+                }
+            }
             .sheet(item: $opened) { EntryDetailSheet(entry: $0) }
+            .sheet(isPresented: $addingClass) { ClassEditor().modifier(LookAndFeel()) }
     }
 
     private func entry(_ source: AgendaEntry.Source, _ title: String) -> AgendaEntry {

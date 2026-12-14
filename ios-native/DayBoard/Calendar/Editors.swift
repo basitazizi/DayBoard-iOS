@@ -464,11 +464,12 @@ struct ExamEditor: View {
 
 // MARK: - Class
 
+/// Edits a class, or adds a new one when `course` is nil (from the School screen).
 struct ClassEditor: View {
     @Environment(\.palette) private var palette
     @Environment(DataStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    let course: CourseItem
+    var course: CourseItem? = nil
 
     /// Saved in English like the web writes them ("Mon, Wed"), whatever the phone's language.
     static let dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
@@ -487,7 +488,7 @@ struct ClassEditor: View {
     }
 
     var body: some View {
-        EditorFrame(title: "Class", canSave: canSave, onSave: save) {
+        EditorFrame(title: course == nil ? "New class" : "Class", canSave: canSave, onSave: save) {
             Section {
                 TextField("Name", text: $name)
                 TextField("Code, like CS 210", text: $code)
@@ -546,12 +547,22 @@ struct ClassEditor: View {
                 }
                 .padding(.vertical, 4)
             }
-            RemoveSection(title: "Delete class", footer: "Removes the class from your schedule on every device.") {
-                store.remove("courses", id: course.id, name: course.name)
-                dismiss()
+            if let course {
+                RemoveSection(title: "Delete class", footer: "Removes the class from your schedule on every device.") {
+                    store.remove("courses", id: course.id, name: course.name)
+                    dismiss()
+                }
             }
         }
         .onAppear {
+            guard let course else {
+                // A new class: Mon and Wed, 10:00 to 11:15, in the next unused colour.
+                days = [1, 3]
+                start = DayKey.dateTime(DayKey.today, "10:00")
+                end = DayKey.dateTime(DayKey.today, "11:15")
+                tone = Tone.courseTones[store.courses.count % Tone.courseTones.count]
+                return
+            }
             name = course.name
             code = course.code
             days = Set(course.weekdays)
@@ -564,7 +575,7 @@ struct ClassEditor: View {
     }
 
     private func save() {
-        store.update("courses", id: course.id, [
+        let row: Backend.Row = [
             "name": .string(name.trimmingCharacters(in: .whitespaces)),
             "code": .string(code.trimmingCharacters(in: .whitespaces)),
             "days": days.isEmpty ? .null : .string(days.sorted().map { Self.dayNames[$0] }.joined(separator: ", ")),
@@ -572,6 +583,19 @@ struct ClassEditor: View {
             "end_time": hasTime ? .string(NewItem.timeKey(end)) : .null,
             "room": room.trimmingCharacters(in: .whitespaces).isEmpty ? .null : .string(room.trimmingCharacters(in: .whitespaces)),
             "color": .string(tone.rawValue)
-        ])
+        ]
+        if let course {
+            store.update("courses", id: course.id, row)
+        } else {
+            let added = self.name.trimmingCharacters(in: .whitespaces)
+            Task {
+                do {
+                    try await store.insert("courses", row)
+                    store.show(message: "Added \(added).")
+                } catch {
+                    store.show(error: "Couldn't add that class. Try again.")
+                }
+            }
+        }
     }
 }
