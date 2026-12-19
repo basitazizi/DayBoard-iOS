@@ -5,6 +5,7 @@ import { maskFeedUrl, validateFeedUrl } from "@/lib/canvas/feed-url";
 import { fetchCanvasFeed } from "@/lib/canvas/fetch-feed";
 import { normalizeCanvasSettings, normalizeCourseMap } from "@/lib/canvas/settings";
 import { adminClient, removeUntouchedImports, settingsWithTimezone, syncConnection, type ConnectionRow } from "@/lib/canvas/server-sync";
+import { clientIp, createRateLimiter } from "@/lib/rate-limit";
 
 /**
  * Canvas calendar feed import.
@@ -20,9 +21,25 @@ export const runtime = "nodejs";
 export const maxDuration = 30;
 
 const SYNC_COOLDOWN_MS = 60_000;
+const TEN_MINUTES = 10 * 60_000;
+
+// Downloading a feed costs a server-side fetch, so those actions get tighter limits.
+// Guests are counted per IP address (generous, since a school network shares one), accounts per user.
+const guestReads = createRateLimiter(30, TEN_MINUTES);
+const feedDownloads = createRateLimiter(12, TEN_MINUTES);
+const connects = createRateLimiter(6, TEN_MINUTES);
+const allRequests = createRateLimiter(60, 60_000);
 
 function json(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: { "Cache-Control": "no-store, max-age=0" } });
+}
+
+function tooMany(waitSeconds: number) {
+  const minutes = Math.max(1, Math.ceil(waitSeconds / 60));
+  return NextResponse.json(
+    { error: `Too many Canvas requests. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`, code: "rate_limited" },
+    { status: 429, headers: { "Cache-Control": "no-store, max-age=0", "Retry-After": String(waitSeconds) } }
+  );
 }
 
 async function userIdFrom(request: Request): Promise<string | null> {
@@ -77,12 +94,20 @@ export async function POST(request: Request) {
 
   // Guest mode: just read the feed. The browser compares it with the data on the device.
   if (action === "read") {
+    const wait = guestReads.hit(`ip:${clientIp(request)}`);
+    if (wait) return tooMany(wait);
     const result = await readFeed(body.feedUrl, body.timezone, body.importNotes);
     return "error" in result ? json({ error: result.error, broken: result.broken ?? false }, result.status) : json(result);
   }
 
   const userId = await userIdFrom(request);
   if (!userId) return json({ error: "Please sign in again.", code: "signed_out" }, 401);
+  const anyWait = allRequests.hit(`user:${userId}`);
+  if (anyWait) return tooMany(anyWait);
+  if (action === "preview" || action === "connect") {
+    const wait = feedDownloads.hit(`user:${userId}`) || (action === "connect" ? connects.hit(`user:${userId}`) : 0);
+    if (wait) return tooMany(wait);
+  }
   const db = adminClient();
   if (!db) return json({ error: "Canvas import isn't set up on this site yet.", code: "not_configured" }, 503);
 
