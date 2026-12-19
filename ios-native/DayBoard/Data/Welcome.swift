@@ -116,15 +116,5 @@ extension DataStore {
         }
         return message
     }
-
-    private func workMinutes(_ entry: AgendaEntry) -> Int {
-        switch entry.source {
-        case let .task(task):
-            task.estimatedMinutes.flatMap { $0 > 0 ? $0 : nil } ?? suggestedMinutes(title: task.title, excluding: task.id)
-        case let .assignment(item):
-            item.estimatedMinutes.flatMap { $0 > 0 ? $0 : nil } ?? suggestedMinutes(title: item.title, type: item.assignmentType, excluding: item.id)
-        default:
-            0
-        }
-    }
+    // Work time comes from `workMinutes(_:)` in Today/WeekView.swift, shared with Today and This week.
 }
