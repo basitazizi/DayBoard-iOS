@@ -9,6 +9,7 @@ struct TimelineCard: View {
     @Environment(\.palette) private var palette
     var onOpen: (AgendaEntry) -> Void
     @State private var day = DayKey.today
+    @State private var showingWeek = false
 
     private var isToday: Bool { day == DayKey.today }
 
@@ -23,6 +24,7 @@ struct TimelineCard: View {
         let entries = store.agenda(on: day)
         let nowMinute = DataStore.minutes(of: now)
         DBCard {
+            weekHeader
             WeekStrip(selection: $day)
                 .padding(.bottom, 14)
             summary(entries, nowMinute: nowMinute)
@@ -56,6 +58,32 @@ struct TimelineCard: View {
         }
     }
 
+    /// The month, and the button that opens This week.
+    private var weekHeader: some View {
+        HStack {
+            Text((DayKey.date(day) ?? .now).formatted(.dateTime.month(.wide)))
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink2)
+            Spacer()
+            Button {
+                Haptics.select()
+                showingWeek = true
+            } label: {
+                Label("This week", systemImage: "arrow.up.left.and.arrow.down.right")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(palette.accent)
+                    .frame(minHeight: 32)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Shows every day of this week and how full each one is")
+        }
+        .padding(.bottom, 6)
+        .sheet(isPresented: $showingWeek) {
+            WeekView(selection: $day, onOpen: onOpen)
+                .modifier(LookAndFeel())
+        }
+    }
+
     // MARK: Summary
 
     /// "3 of 7 done · 2h 15m of work left", with a bar.
@@ -79,17 +107,7 @@ struct TimelineCard: View {
         }
     }
 
-    private func estimate(_ entry: AgendaEntry) -> Int {
-        switch entry.source {
-        case let .task(task):
-            return task.estimatedMinutes.flatMap { $0 > 0 ? $0 : nil } ?? store.suggestedMinutes(title: task.title, excluding: task.id)
-        case let .assignment(item):
-            return item.estimatedMinutes.flatMap { $0 > 0 ? $0 : nil }
-                ?? store.suggestedMinutes(title: item.title, type: item.assignmentType, excluding: item.id)
-        default:
-            return 0
-        }
-    }
+    private func estimate(_ entry: AgendaEntry) -> Int { store.workMinutes(entry) }
 
     /// A class or event that has already ended today.
     private func isPast(_ entry: AgendaEntry, _ nowMinute: Int) -> Bool {
@@ -156,13 +174,7 @@ private struct WeekStrip: View {
     @Environment(\.palette) private var palette
     @Binding var selection: String
 
-    private var days: [String] {
-        let today = DayKey.today
-        let weekday = DayKey.date(today).map { DayKey.weekday($0) } ?? 0
-        let back = (weekday - store.weekStart + 7) % 7
-        let first = DayKey.adding(-back, to: today)
-        return (0..<7).map { DayKey.adding($0, to: first) }
-    }
+    private var days: [String] { store.weekDays() }
 
     var body: some View {
         HStack(spacing: 4) {

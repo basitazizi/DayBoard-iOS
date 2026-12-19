@@ -65,7 +65,10 @@ struct RootView: View {
         .animation(.smooth(duration: 0.45), value: auth.state)
         .preferredColorScheme(appearance.scheme)
         .onChange(of: auth.state) { _, state in
-            if state == .signedOut { Task { await LiveActivities.shared.end() } }
+            if state == .signedOut {
+                Task { await LiveActivities.shared.end() }
+                WidgetSync.clear()
+            }
         }
     }
 

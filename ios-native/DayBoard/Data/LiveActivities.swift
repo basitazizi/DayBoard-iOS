@@ -23,6 +23,13 @@ final class LiveActivities {
         self.auth = auth
         self.store = store
         LiveActivityActions.perform = { [weak self] id, done in await self?.perform(id, done: done) }
+        WidgetActions.toggle = { [weak self] id in await self?.toggleFromWidget(id) }
+    }
+
+    /// Redraws the Home Screen and Lock Screen widgets if what they show changed.
+    func syncWidgets() {
+        guard let store else { return }
+        WidgetSync.write(store)
     }
 
     func setFocus(_ focus: Focus?) {
@@ -98,6 +105,26 @@ final class LiveActivities {
         await sync()
     }
 
+    /// The checkbox on a widget. Ticks the task or assignment (or unticks it) and redraws the widgets.
+    private func toggleFromWidget(_ id: String) async {
+        let background = UIApplication.shared.beginBackgroundTask()
+        defer { UIApplication.shared.endBackgroundTask(background) }
+
+        // Show the tick straight away, before the save.
+        if let shown = WidgetStore.load(), let item = shown.items.first(where: { $0.id == id }) ?? shown.dueSoon.first(where: { $0.id == id }) {
+            WidgetStore.save(shown.marking(id, done: !item.done))
+        }
+        await wake()
+        guard let store, store.phase == .ready else { return }
+        if let entry = store.liveEntry(id), entry.canComplete {
+            store.toggleDone(entry)
+            await store.lastSave?.value
+        }
+        // Whatever happened, the widget now shows what's really saved.
+        WidgetSync.write(store)
+        await sync()
+    }
+
     /// iOS may start the app just for a button press, before any screen has loaded the data.
     private func wake() async {
         guard let auth, let store, store.phase != .ready else { return }
@@ -140,7 +167,7 @@ extension DataStore {
     private static let liveLead = 60
 
     /// The day and time are part of the id, so skipping today's class leaves the next one alone.
-    private func liveID(_ entry: AgendaEntry, on day: String) -> String {
+    func liveID(_ entry: AgendaEntry, on day: String) -> String {
         "\(entry.id)|\(day)|\(entry.start ?? entry.due ?? 0)"
     }
 
@@ -197,6 +224,7 @@ struct LiveActivitySync: ViewModifier {
             .task {
                 while !Task.isCancelled {
                     await LiveActivities.shared.sync()
+                    LiveActivities.shared.syncWidgets()
                     try? await Task.sleep(for: .seconds(15))
                 }
             }
@@ -208,7 +236,12 @@ struct LiveActivitySync: ViewModifier {
         Watcher(sync: sync)
     }
 
-    private func sync() { Task { await LiveActivities.shared.sync() } }
+    private func sync() {
+        Task {
+            await LiveActivities.shared.sync()
+            LiveActivities.shared.syncWidgets()
+        }
+    }
 
     private struct Watcher: View {
         @Environment(DataStore.self) private var store

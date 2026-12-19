@@ -290,6 +290,7 @@
 				DEVELOPMENT_TEAM = K66GFBM72Y;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_ENTITLEMENTS = DayBoard.entitlements;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = DayBoard;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -319,6 +320,7 @@
 				DEVELOPMENT_TEAM = K66GFBM72Y;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_ENTITLEMENTS = DayBoard.entitlements;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = DayBoard;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -345,6 +347,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = K66GFBM72Y;
 				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_ENTITLEMENTS = DayBoardWidgets.entitlements;
 				INFOPLIST_FILE = "Widgets-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = DayBoard;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -371,6 +374,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = K66GFBM72Y;
 				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_ENTITLEMENTS = DayBoardWidgets.entitlements;
 				INFOPLIST_FILE = "Widgets-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = DayBoard;
 				LD_RUNPATH_SEARCH_PATHS = (

@@ -5,7 +5,10 @@ import WidgetKit
 
 @main
 struct DayBoardWidgets: WidgetBundle {
-    var body: some Widget { DayBoardLiveActivity() }
+    var body: some Widget {
+        DayBoardTodayWidget()
+        DayBoardLiveActivity()
+    }
 }
 
 /// The current or next item on the Lock Screen and in the Dynamic Island.
@@ -151,7 +154,7 @@ private extension DayBoardActivity.Item {
     var subtitle: String { [time, detail.isEmpty ? label : detail].filter { !$0.isEmpty }.joined(separator: " · ") }
 }
 
-private extension Color {
+extension Color {
     private static func parts(_ hex: String) -> (Double, Double, Double) {
         let value = UInt64(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) ?? 0
         return (Double((value >> 16) & 0xff) / 255, Double((value >> 8) & 0xff) / 255, Double(value & 0xff) / 255)
