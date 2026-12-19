@@ -112,24 +112,30 @@ final class AuthStore {
 
     // MARK: Email
 
+    // Each email action gets a fresh CAPTCHA token (they're single-use). See Turnstile.swift.
+
     func signIn(email: String, password: String) async throws {
-        try await supabase.auth.signIn(email: email.trimmingCharacters(in: .whitespaces), password: password)
+        let captcha = try await Turnstile.shared.token()
+        try await supabase.auth.signIn(email: email.trimmingCharacters(in: .whitespaces), password: password, captchaToken: captcha)
         lastMethod = .email
     }
 
     /// Returns true when the account needs its email confirmed before it can sign in.
     func signUp(name: String, email: String, password: String) async throws -> Bool {
+        let captcha = try await Turnstile.shared.token()
         let response = try await supabase.auth.signUp(
             email: email.trimmingCharacters(in: .whitespaces),
             password: password,
-            data: ["display_name": .string(name), "timezone": .string(TimeZone.current.identifier)]
+            data: ["display_name": .string(name), "timezone": .string(TimeZone.current.identifier)],
+            captchaToken: captcha
         )
         lastMethod = .email
         return response.session == nil
     }
 
     func sendPasswordReset(email: String) async throws {
-        try await supabase.auth.resetPasswordForEmail(email.trimmingCharacters(in: .whitespaces), redirectTo: Config.authCallback)
+        let captcha = try await Turnstile.shared.token()
+        try await supabase.auth.resetPasswordForEmail(email.trimmingCharacters(in: .whitespaces), redirectTo: Config.authCallback, captchaToken: captcha)
     }
 
     // MARK: Google
@@ -201,7 +207,9 @@ enum AuthError: LocalizedError {
 func friendlyAuthMessage(_ error: Error) -> String? {
     if let asError = error as? ASAuthorizationError, asError.code == .canceled { return nil }
     if let asError = error as? ASWebAuthenticationSessionError, asError.code == .canceledLogin { return nil }
+    if let captcha = error as? CaptchaError, case .cancelled = captcha { return nil }
     let text = error.localizedDescription.lowercased()
+    if text.contains("captcha") { return "We couldn't check that you're a person. Update the app or try again." }
     if text.contains("invalid login credentials") { return "That email and password don't match. Check them and try again." }
     if text.contains("email not confirmed") { return "Confirm your email first. We sent you a link when you signed up." }
     if text.contains("already registered") { return "There's already an account with this email. Sign in instead." }

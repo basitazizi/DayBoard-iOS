@@ -9,6 +9,11 @@ enum Config {
     /// Where Google sign-in returns to. Must also be listed in Supabase → Authentication → URL Configuration → Redirect URLs.
     static let authCallback = URL(string: "dayboard://auth-callback")!
 
+    /// Cloudflare Turnstile site key (public) for the CAPTCHA on email sign-up, sign-in and password reset.
+    /// Paste the site key from dash.cloudflare.com → Turnstile here. Never the secret key: that one only
+    /// goes in Supabase → Authentication → Attack Protection. Empty = no CAPTCHA.
+    static let turnstileSiteKey = ""
+
     /// The website's API (assistant, Canvas import) that the app shares.
     static let apiBase = URL(string: "https://dayboard.dev")!
 }
