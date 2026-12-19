@@ -247,27 +247,60 @@ struct ProfileSettings: View {
                 field("Personal motto", key: "motto", limit: 120, placeholder: "Small steps every day", hint: "Shown at the top of your dashboard")
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Birthday").font(.footnote.weight(.semibold)).foregroundStyle(Color.ink2)
+                    // Field-sized boxes like the rest of the card, so the month name always fits on one line.
                     HStack(spacing: 10) {
-                        Picker("Month", selection: Binding(get: { month }, set: { setBirthday($0, max(day, 1)) })) {
-                            Text("Month").tag(0)
-                            ForEach(1...12, id: \.self) { Text(Self.months[$0 - 1]).tag($0) }
+                        choiceBox(month == 0 ? "Month" : Self.months[month - 1], empty: month == 0) {
+                            Picker("Month", selection: Binding(get: { month }, set: { setBirthday($0, max(day, 1)) })) {
+                                Text("Month").tag(0)
+                                ForEach(1...12, id: \.self) { Text(Self.months[$0 - 1]).tag($0) }
+                            }
                         }
-                        Picker("Day", selection: Binding(get: { day }, set: { setBirthday(max(month, 1), $0) })) {
-                            Text("Day").tag(0)
-                            ForEach(1...31, id: \.self) { Text("\($0)").tag($0) }
+                        .accessibilityLabel("Birthday month")
+                        .accessibilityValue(month == 0 ? "Not set" : Self.months[month - 1])
+                        choiceBox(day == 0 ? "Day" : "\(day)", empty: day == 0) {
+                            Picker("Day", selection: Binding(get: { day }, set: { setBirthday(max(month, 1), $0) })) {
+                                Text("Day").tag(0)
+                                ForEach(1...31, id: \.self) { Text("\($0)").tag($0) }
+                            }
                         }
-                        Spacer()
+                        .frame(width: 92)
+                        .accessibilityLabel("Birthday day")
+                        .accessibilityValue(day == 0 ? "Not set" : "\(day)")
                         if month > 0 {
                             Button("Clear birthday", systemImage: "trash") { store.setProfile(["birthday": .string("")]) }
                                 .labelStyle(.iconOnly)
                                 .foregroundStyle(Color.ink2)
+                                .frame(width: 44, height: 46)
+                                .contentShape(.rect)
                         }
                     }
-                    .tint(.primary)
                     Text("DayBoard greets you with a celebration that day. The year is never stored.").font(.caption).foregroundStyle(Color.ink3)
                 }
             }
         }
+    }
+
+    /// A menu drawn like a text field: the choice on one line and an up-down chevron.
+    private func choiceBox(_ text: String, empty: Bool, @ViewBuilder picker: () -> some View) -> some View {
+        Menu {
+            picker()
+        } label: {
+            HStack(spacing: 6) {
+                Text(text)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .foregroundStyle(empty ? Color.ink3 : .primary)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.ink3)
+            }
+            .padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 46)
+            .background(Color.surface2, in: .rect(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.line))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
     }
 
     private func setBirthday(_ month: Int, _ day: Int) {
