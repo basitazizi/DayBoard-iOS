@@ -112,33 +112,56 @@ struct TasksView: View {
         }
     }
 
+    private static let filters = [("all", "All"), ("today", "Today"), ("upcoming", "Upcoming"), ("progress", "In progress"), ("done", "Done")]
+
+    /// All five filters always fit across the screen, no sideways scrolling: one line when there's
+    /// room, otherwise each count sits under its label.
     private func filterBar(_ counts: [String: Int]) -> some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 2) {
-                ForEach([("all", "All"), ("today", "Today"), ("upcoming", "Upcoming"), ("progress", "In progress"), ("done", "Done")], id: \.0) { key, label in
-                    let on = filter == key
-                    Button {
-                        Haptics.select()
-                        withAnimation(.snappy) { filter = key }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Text(label)
-                            Text("\(counts[key] ?? 0)").foregroundStyle(on ? Color.ink2 : Color.ink3).monospacedDigit()
-                        }
-                        .font(.subheadline.weight(on ? .semibold : .medium))
-                        .foregroundStyle(on ? Color.primary : Color.ink2)
-                        .padding(.horizontal, 14)
-                        .frame(height: 36)
-                        .background { if on { Capsule().fill(Color.surface).shadow(color: .black.opacity(0.08), radius: 3, y: 1) } }
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(3)
-            .background(Color.track, in: .capsule)
-            .padding(.horizontal, 16)
+        ViewThatFits(in: .horizontal) {
+            filterRow(counts, stacked: false)
+            filterRow(counts, stacked: true)
         }
-        .scrollIndicators(.hidden)
+        .padding(.horizontal, 16)
+    }
+
+    private func filterRow(_ counts: [String: Int], stacked: Bool) -> some View {
+        FitRow {
+            ForEach(Self.filters, id: \.0) { key, label in
+                let on = filter == key
+                Button {
+                    Haptics.select()
+                    withAnimation(.snappy) { filter = key }
+                } label: {
+                    let count = Text("\(counts[key] ?? 0)").foregroundStyle(on ? Color.ink2 : Color.ink3).monospacedDigit()
+                    Group {
+                        if stacked {
+                            VStack(spacing: 0) {
+                                Text(label).lineLimit(1).minimumScaleFactor(0.8)
+                                count.font(.caption2.weight(.semibold))
+                            }
+                            .font(.footnote.weight(on ? .semibold : .medium))
+                            .padding(.horizontal, 8)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                        } else {
+                            HStack(spacing: 5) { Text(label); count }
+                                .lineLimit(1)
+                                .fixedSize()
+                                .padding(.horizontal, 12)
+                                .frame(maxWidth: .infinity, minHeight: 36)
+                        }
+                    }
+                    .font(.subheadline.weight(on ? .semibold : .medium))
+                    .foregroundStyle(on ? Color.primary : Color.ink2)
+                    .background { if on { Capsule().fill(Color.surface).shadow(color: .black.opacity(0.08), radius: 3, y: 1) } }
+                    .contentShape(.capsule)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(label), \(counts[key] ?? 0)")
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(Color.track, in: .capsule)
     }
 
     private func row(_ item: WorkItem) -> some View {
@@ -392,6 +415,31 @@ struct WorkDetail: View {
                 ])
             }
             store.show(message: "Planned \(planned.count) session\(planned.count == 1 ? "" : "s").")
+        }
+    }
+}
+
+/// Lays its items in one row across the full width: each gets the width its content needs and any
+/// room left over is shared out evenly, so long labels ("In progress") aren't squeezed to fit a
+/// short one's share.
+private struct FitRow: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let ideal = subviews.map { $0.sizeThatFits(.unspecified) }
+        let width = proposal.width ?? ideal.reduce(0) { $0 + $1.width }
+        return CGSize(width: width, height: ideal.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let ideal = subviews.map { $0.sizeThatFits(.unspecified).width }
+        let total = ideal.reduce(0, +)
+        let extra = (bounds.width - total) / CGFloat(subviews.count)
+        var x = bounds.minX
+        for (index, subview) in subviews.enumerated() {
+            // Short of room: everyone gives up the same share of their width.
+            let width = extra >= 0 ? ideal[index] + extra : ideal[index] * bounds.width / max(total, 1)
+            subview.place(at: CGPoint(x: x, y: bounds.minY), proposal: ProposedViewSize(width: width, height: bounds.height))
+            x += width
         }
     }
 }
