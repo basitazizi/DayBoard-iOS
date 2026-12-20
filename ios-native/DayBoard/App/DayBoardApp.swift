@@ -64,7 +64,14 @@ struct RootView: View {
         }
         .animation(.smooth(duration: 0.45), value: auth.state)
         .preferredColorScheme(appearance.scheme)
-        .onChange(of: auth.state) { _, state in
+        .onChange(of: auth.state, initial: true) { _, state in
+            // Someone already in their board has used the app before, even if the walkthrough never
+            // ran on this install (a reinstall keeps the sign-in but clears this flag). Without it the
+            // next launch shows the first-time logo instead of the welcome.
+            switch state {
+            case .signedIn, .guest: if !hasOnboarded { hasOnboarded = true }
+            default: break
+            }
             if state == .signedOut {
                 Task { await LiveActivities.shared.end() }
                 WidgetSync.clear()
