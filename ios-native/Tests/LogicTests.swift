@@ -160,5 +160,8 @@ check(WidgetStore.save(ticked) == true, "different save changes")
 WidgetStore.clear()
 check(WidgetStore.load() == nil, "clear removes it")
 
+runScanTests()
+runMatchTests()
+
 print("\(passed) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

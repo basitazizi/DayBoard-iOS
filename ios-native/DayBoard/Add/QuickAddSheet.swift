@@ -68,6 +68,8 @@ struct QuickAddSheet: View {
     @State private var planSessions = true
     // Note
     @State private var noteBody = ""
+    // Smart Scan
+    @State private var showScan = false
 
     enum DueChoice: String, CaseIterable { case none = "None", today = "Today", tomorrow = "Tomorrow", pick = "Date…" }
 
@@ -90,6 +92,7 @@ struct QuickAddSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     kindPicker
+                    scanRow
                     titleField
                     if let parsed, kind != .note {
                         understoodRow(parsed)
@@ -127,6 +130,10 @@ struct QuickAddSheet: View {
             }
             .overlay { if saved { SavedBadge(tint: kind.tint) } }
         }
+        .sheet(isPresented: $showScan) {
+            ScanFlowView(onFinish: { dismiss() })
+                .modifier(LookAndFeel())
+        }
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: kind)
         .animation(.snappy, value: parsed)
         .onChange(of: title) { understand() }
@@ -137,6 +144,32 @@ struct QuickAddSheet: View {
                 titleFocused = true
             }
         }
+    }
+
+    /// Smart Scan: add a rota or timetable from a picture instead of typing it.
+    private var scanRow: some View {
+        Button {
+            Haptics.select()
+            titleFocused = false
+            showScan = true
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "doc.viewfinder").font(.body.weight(.semibold)).foregroundStyle(palette.accent)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Scan a schedule").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                    Text("Add classes, shifts, deadlines or exams from a picture").font(.caption).foregroundStyle(Color.ink2)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Color.ink3)
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 52)
+            .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 16, style: .continuous))
+            .contentShape(.rect)
+        }
+        .buttonStyle(PressableStyle())
+        .opacity(appeared ? 1 : 0)
+        .animation(.easeOut(duration: 0.3).delay(0.3), value: appeared)
     }
 
     // MARK: Kind picker

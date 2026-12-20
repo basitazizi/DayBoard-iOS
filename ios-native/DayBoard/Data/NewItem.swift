@@ -130,6 +130,37 @@ enum Backend {
         full["user_id"] = .string(userID.uuidString)
         return try await supabase.from("habit_logs").upsert(full, onConflict: "habit_id,log_date").select().single().execute().value
     }
+
+    // MARK: Several rows at once (Smart Scan)
+
+    /// Saves several rows of one table in one request, so they are saved together or not at all.
+    /// Rows carry their own `id` (made on the phone), which is what makes a retry safe.
+    static func insertMany(_ table: String, rows: [Row], userID: UUID?) async throws -> [Row] {
+        guard !rows.isEmpty else { return [] }
+        guard let userID else { return try GuestStore.insertMany(table: table, rows: rows) }
+        let full = rows.map { row -> Row in
+            var r = row
+            r["user_id"] = .string(userID.uuidString)
+            return r
+        }
+        return try await supabase.from(table).insert(full).select().execute().value
+    }
+
+    /// Which of these ids are already saved in the account, to finish a save that may have half-succeeded.
+    static func existingIDs(_ table: String, ids: [String], userID: UUID?) async throws -> Set<String> {
+        guard !ids.isEmpty else { return [] }
+        guard let userID else { return Set(GuestStore.rows(table).compactMap { $0["id"]?.stringValue }).intersection(ids) }
+        let rows: [Row] = try await supabase.from(table).select("id").in("id", values: ids)
+            .eq("user_id", value: userID.uuidString).execute().value
+        return Set(rows.compactMap { $0["id"]?.stringValue })
+    }
+
+    /// Removes exactly these rows (Undo import), and only your own.
+    static func deleteMany(_ table: String, ids: [String], userID: UUID?) async throws {
+        guard !ids.isEmpty else { return }
+        guard let userID else { return try GuestStore.deleteMany(table: table, ids: Set(ids)) }
+        try await supabase.from(table).delete().in("id", values: ids).eq("user_id", value: userID.uuidString).execute()
+    }
 }
 
 /// Guest data lives in one JSON file in the app's private folder, never on a server.
@@ -176,6 +207,32 @@ enum GuestStore {
     static func delete(table: String, id: String) throws {
         var all = load()
         all[table]?.removeAll { $0["id"]?.stringValue == id }
+        try save(all)
+    }
+
+    /// Saves several rows, keeping an `id` a row already has.
+    static func insertMany(table: String, rows: [Row]) throws -> [Row] {
+        var all = load()
+        let now = Date.now.ISO8601Format()
+        let known = Set((all[table] ?? []).compactMap { $0["id"]?.stringValue })
+        var saved: [Row] = []
+        for row in rows {
+            var item = row
+            let id = row["id"]?.stringValue ?? UUID().uuidString.lowercased()
+            guard !known.contains(id) else { continue }
+            item["id"] = .string(id)
+            item["created_at"] = .string(now)
+            item["updated_at"] = .string(now)
+            saved.append(item)
+        }
+        all[table, default: []].insert(contentsOf: saved, at: 0)
+        try save(all)
+        return saved
+    }
+
+    static func deleteMany(table: String, ids: Set<String>) throws {
+        var all = load()
+        all[table]?.removeAll { ids.contains($0["id"]?.stringValue ?? "") }
         try save(all)
     }
 

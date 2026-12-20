@@ -718,6 +718,8 @@ struct GeneralSettings: View {
 
             RemindersCard()
 
+            SmartScanCard()
+
             DBCard {
                 CardHeader(title: "Start over")
                 SettingLine(title: "Reset appearance and layout", detail: "Colours, font, background and Today's cards go back to the defaults. Your profile and data stay.", first: true) {
@@ -728,6 +730,29 @@ struct GeneralSettings: View {
             .confirmationDialog("Reset appearance and layout?", isPresented: $confirmLook, titleVisibility: .visible) {
                 Button("Reset", role: .destructive) { store.resetAppearance() }
             }
+        }
+    }
+}
+
+/// Smart Scan's remembered course names ("Comp Org" is CS 250), kept only on this phone.
+private struct SmartScanCard: View {
+    @Environment(DataStore.self) private var store
+    @State private var showNames = false
+    @State private var count = 0
+
+    var body: some View {
+        DBCard {
+            CardHeader(title: "Smart Scan") { Chip(text: "On this iPhone", icon: "lock") }
+            SettingLine(title: "Course names", detail: count == 0 ? "None yet. When you pick a course for a name on a scan, it's remembered here."
+                                                                : "\(count) name\(count == 1 ? "" : "s") remembered from your scans", first: true) {
+                Button("Manage") { showNames = true }
+                    .buttonStyle(SoftButtonStyle(small: true))
+                    .disabled(count == 0)
+            }
+        }
+        .onAppear { count = ScanAliases.load(store.userID).count }
+        .sheet(isPresented: $showNames, onDismiss: { count = ScanAliases.load(store.userID).count }) {
+            ScanAliasesView().modifier(LookAndFeel())
         }
     }
 }

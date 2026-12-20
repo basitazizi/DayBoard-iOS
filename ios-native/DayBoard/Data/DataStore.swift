@@ -152,6 +152,47 @@ final class DataStore {
         return saved
     }
 
+    /// Adds several rows of one table in one request (Smart Scan) and shows them. All or nothing.
+    @discardableResult
+    func insertMany(_ table: String, _ rows: [Row]) async throws -> [Row] {
+        let saved = try await Backend.insertMany(table, rows: rows, userID: userID)
+        let savedIDs = Set(saved.compactMap { $0["id"]?.stringValue })
+        raw[table, default: []].removeAll { savedIDs.contains($0["id"]?.stringValue ?? "") }
+        raw[table, default: []].insert(contentsOf: saved, at: 0)
+        rebuild(table)
+        return saved
+    }
+
+    /// Removes exactly these rows (Smart Scan's Undo import). Nothing else is touched.
+    /// Every row of a table as the app knows it, hidden Canvas items included (Smart Scan checks these
+    /// so a scan never brings back something the person hid).
+    func everything<T: Decodable>(_ table: String) -> [T] { Self.decode(raw[table] ?? []) }
+
+    /// Saves a change and waits for the answer, for Smart Scan's confirmed updates. Items from Canvas
+    /// get their `edited_fields` marked like any other edit. Returns the old values, for Undo import.
+    @discardableResult
+    func updateNow(_ table: String, id: String, _ patch: Row) async throws -> Row {
+        guard let index = raw[table]?.firstIndex(where: { $0["id"]?.stringValue == id }) else { return [:] }
+        let current = raw[table]![index]
+        var patch = patch
+        patch.merge(Self.editedFields(table, current: current, patch: patch)) { _, new in new }
+        var previous: Row = [:]
+        for key in patch.keys { previous[key] = current[key] ?? .null }
+        try await Backend.update(table, id: id, patch: patch, userID: userID)
+        if let i = raw[table]?.firstIndex(where: { $0["id"]?.stringValue == id }) {
+            raw[table]![i].merge(patch) { _, new in new }
+            rebuild(table)
+        }
+        return previous
+    }
+
+    func deleteMany(_ table: String, ids: [String]) async throws {
+        try await Backend.deleteMany(table, ids: ids, userID: userID)
+        let gone = Set(ids)
+        raw[table]?.removeAll { gone.contains($0["id"]?.stringValue ?? "") }
+        rebuild(table)
+    }
+
     /// Saves a change to one row. With `undo`, a bar offers to put the old values back
     /// ("Moved to tomorrow · Undo").
     func update(_ table: String, id: String, _ patch: Row, undo message: String? = nil) {
