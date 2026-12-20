@@ -162,6 +162,7 @@ check(WidgetStore.load() == nil, "clear removes it")
 
 runScanTests()
 runMatchTests()
+runInsightTests()
 
 print("\(passed) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)
