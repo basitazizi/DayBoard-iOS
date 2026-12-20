@@ -7,6 +7,7 @@ struct HabitsView: View {
     @Environment(\.palette) private var palette
     @State private var adding = false
     @State private var confirmRemove: HabitItem?
+    @State private var editing: HabitItem?
 
     private var week: [String] { (0..<7).reversed().map { DayKey.adding(-$0, to: DayKey.today) } }
     private var dueToday: [HabitItem] { store.habits.filter(store.dueToday) }
@@ -34,6 +35,7 @@ struct HabitsView: View {
             }
         }
         .sheet(isPresented: $adding) { NewHabitSheet().modifier(LookAndFeel()) }
+        .sheet(item: $editing) { habit in NewHabitSheet(editing: habit).modifier(LookAndFeel()) }
         .confirmationDialog("Remove \u{201C}\(confirmRemove?.name ?? "")\u{201D}?", isPresented: .init(get: { confirmRemove != nil }, set: { if !$0 { confirmRemove = nil } }), titleVisibility: .visible) {
             Button("Remove habit", role: .destructive) { if let habit = confirmRemove { store.archiveHabit(habit) } }
         } message: {
@@ -104,6 +106,16 @@ struct HabitsView: View {
                 }
                 .buttonStyle(CheckInStyle(done: done, tone: tone))
                 .disabled(!due && !done)
+                Menu {
+                    habitActions(habit)
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Color.ink2)
+                        .frame(width: 32, height: 36)
+                        .contentShape(.rect)
+                }
+                .accessibilityLabel("More for \(habit.name)")
             }
             HStack(spacing: 6) {
                 ForEach(week, id: \.self) { day in
@@ -127,15 +139,17 @@ struct HabitsView: View {
             }
             .padding(.top, 12)
         }
-        .contextMenu {
-            Button("Remove habit", systemImage: "trash", role: .destructive) { confirmRemove = habit }
-        }
+        .contextMenu { habitActions(habit) }
+    }
+
+    @ViewBuilder private func habitActions(_ habit: HabitItem) -> some View {
+        Button("Edit habit", systemImage: "pencil") { editing = habit }
+        Button("Remove habit", systemImage: "trash", role: .destructive) { confirmRemove = habit }
     }
 
     private func schedule(_ habit: HabitItem) -> String {
         guard habit.scheduleType == "scheduled", let days = habit.targetDays, days.count < 7 else { return "Every day" }
-        let symbols = Calendar.current.shortWeekdaySymbols
-        return days.sorted().map { symbols[$0] }.joined(separator: " ")
+        return NewHabitSheet.describe(Set(days))
     }
 
     // MARK: Heatmap
@@ -193,26 +207,35 @@ private struct CheckInStyle: ButtonStyle {
     }
 }
 
-/// A new habit: name, icon and which days.
+/// A new habit, or changes to one: name, icon and which days. The icon follows the name
+/// ("Gym" gets a dumbbell) until you pick one yourself.
 struct NewHabitSheet: View {
+    var editing: HabitItem? = nil
+
     @Environment(DataStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.palette) private var palette
     @State private var name = ""
     @State private var icon = "target"
+    @State private var pickedIcon = false
     @State private var days = Set(0...6)
     @State private var saving = false
+    @State private var loaded = false
 
     private let icons = [("target", "target"), ("dumbbell", "dumbbell.fill"), ("book", "book.fill"), ("droplet", "drop.fill"), ("leaf", "leaf.fill")]
+    private static let presets: [(String, Set<Int>)] = [("Every day", Set(0...6)), ("Weekdays", [1, 2, 3, 4, 5]), ("Weekends", [0, 6])]
+
+    private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         NavigationStack {
             Form {
                 TextField("Read 20 pages", text: $name)
+                    .onChange(of: name) { _, new in if !pickedIcon { icon = Self.guessIcon(new) } }
                 Section("Icon") {
                     HStack {
                         ForEach(icons, id: \.0) { key, symbol in
-                            Button { icon = key } label: {
+                            Button { icon = key; pickedIcon = true } label: {
                                 Image(systemName: symbol).font(.title3)
                                     .frame(width: 46, height: 46)
                                     .background(icon == key ? palette.accentSoft : Color.track, in: .rect(cornerRadius: 12))
@@ -220,10 +243,22 @@ struct NewHabitSheet: View {
                             }
                             .buttonStyle(.plain)
                             .frame(maxWidth: .infinity)
+                            .accessibilityLabel(key)
+                            .accessibilityAddTraits(icon == key ? .isSelected : [])
                         }
                     }
                 }
-                Section("Days") {
+                Section {
+                    HStack(spacing: 8) {
+                        ForEach(Self.presets, id: \.0) { label, set in
+                            Button(label) { withAnimation(.snappy) { days = set } }
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(days == set ? palette.onAccent : .primary)
+                                .frame(maxWidth: .infinity, minHeight: 34)
+                                .background(days == set ? palette.accent : Color.track, in: .capsule)
+                                .buttonStyle(.plain)
+                        }
+                    }
                     HStack(spacing: 6) {
                         ForEach(0..<7, id: \.self) { day in
                             let on = days.contains(day)
@@ -237,32 +272,94 @@ struct NewHabitSheet: View {
                                     .background(on ? palette.accent : Color.track, in: .circle)
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel(Calendar.current.weekdaySymbols[day])
+                            .accessibilityAddTraits(on ? .isSelected : [])
                         }
+                    }
+                } header: {
+                    Text("Days")
+                } footer: {
+                    Text(days.count == 7 ? "Every day." : "\(Self.describe(days)). Other days don't count against your streak.")
+                }
+                if editing != nil {
+                    Section {
+                        Text("Changing the days keeps your check-ins. Your streak only counts the days you pick.")
+                            .font(.footnote).foregroundStyle(Color.ink2)
                     }
                 }
             }
-            .navigationTitle("New habit")
+            .navigationTitle(editing == nil ? "New habit" : "Edit habit")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") {
-                        saving = true
-                        Task {
-                            do {
-                                try await store.insert("habits", NewItem.habit(name: name.trimmingCharacters(in: .whitespaces), icon: icon, days: days).row)
-                                Haptics.success()
-                                dismiss()
-                            } catch {
-                                store.show(error: "Couldn't add that habit.")
-                                saving = false
-                            }
-                        }
-                    }
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || saving)
+                    Button(editing == nil ? "Add" : "Save") { save() }
+                        .disabled(trimmed.isEmpty || saving)
                 }
             }
+            .onAppear(perform: load)
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private func load() {
+        guard !loaded, let habit = editing else { return }
+        loaded = true
+        name = habit.name
+        icon = habit.icon ?? "target"
+        pickedIcon = true
+        days = habit.scheduleType == "scheduled" ? Set(habit.targetDays ?? Array(0...6)) : Set(0...6)
+        if days.isEmpty { days = Set(0...6) }
+    }
+
+    private func save() {
+        let row = NewItem.habit(name: String(trimmed.prefix(120)), icon: icon, days: days).row
+        if let habit = editing {
+            // Same columns the web writes; is_active and history are left alone.
+            var patch = row
+            patch["is_active"] = nil
+            store.update("habits", id: habit.id, patch)
+            Haptics.success()
+            dismiss()
+            return
+        }
+        saving = true
+        Task {
+            do {
+                try await store.insert("habits", row)
+                Haptics.success()
+                dismiss()
+            } catch {
+                store.show(error: "Couldn't add that habit.")
+                saving = false
+            }
+        }
+    }
+
+    /// Picks an icon from the name, the same way the web does.
+    static func guessIcon(_ name: String) -> String {
+        let text = name.lowercased()
+        func has(_ words: [String]) -> Bool { words.contains { word in text.range(of: "\\b" + word, options: .regularExpression) != nil } }
+        if has(["gym", "workout", "run", "lift", "exercise", "stretch", "walk", "pushup", "yoga", "swim"]) { return "dumbbell" }
+        if has(["read", "study", "flashcard", "review", "journal", "write", "practice"]) { return "book" }
+        if has(["water", "drink", "hydrate"]) { return "droplet" }
+        if has(["meditat", "sleep", "breath", "outside", "vegetable", "eat"]) { return "leaf" }
+        return "target"
+    }
+
+    /// "Weekdays", "Weekends", or "Mon Wed Fri".
+    static func describe(_ days: Set<Int>) -> String {
+        switch days {
+        case Set(0...6): return "Every day"
+        case [1, 2, 3, 4, 5]: return "Weekdays"
+        case [0, 6]: return "Weekends"
+        default:
+            let symbols = Calendar.current.shortWeekdaySymbols
+            if days.count >= 5 {
+                // Shorter to name what's left out: "Every day but Sun".
+                return "Every day but " + Set(0...6).subtracting(days).sorted().map { symbols[$0] }.joined(separator: ", ")
+            }
+            return days.sorted().map { symbols[$0] }.joined(separator: " ")
+        }
     }
 }
