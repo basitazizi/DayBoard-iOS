@@ -396,8 +396,10 @@ struct TodayWidget: View {
     // MARK: Habits
 
     private var habits: some View {
-        let weekday = DayKey.weekday(.now)
-        let due = store.habits.filter { $0.isDue(on: weekday) }
+        // Every habit shows, like on the web; ones not scheduled for today come last, dimmed.
+        // The count is for today's habits.
+        let due = store.habits.filter(store.dueToday)
+        let later = store.habits.filter { !store.dueToday($0) }
         let done = due.filter { store.isHabitDone($0) }.count
         return DBCard {
             CardHeader(title: "Habits") {
@@ -410,11 +412,11 @@ struct TodayWidget: View {
                         .contentTransition(.numericText())
                 }
             }
-            if due.isEmpty {
+            if store.habits.isEmpty {
                 Button {
                     router.open(.habits)
                 } label: {
-                    Label(store.habits.isEmpty ? "Add your first habit" : "None due today", systemImage: store.habits.isEmpty ? "plus" : "checkmark")
+                    Label("Add your first habit", systemImage: "plus")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Color.ink2)
                 }
@@ -422,8 +424,9 @@ struct TodayWidget: View {
             } else {
                 ScrollView(.horizontal) {
                     HStack(alignment: .top, spacing: 14) {
-                        ForEach(due) { habit in
-                            HabitBubble(habit: habit, done: store.isHabitDone(habit), streak: store.streak(habit)) {
+                        ForEach(due + later) { habit in
+                            HabitBubble(habit: habit, done: store.isHabitDone(habit), streak: store.streak(habit),
+                                        dueToday: store.dueToday(habit)) {
                                 withAnimation(.snappy) { store.checkIn(habit) }
                             }
                         }
@@ -603,6 +606,7 @@ private struct HabitBubble: View {
     let habit: HabitItem
     let done: Bool
     let streak: Int
+    var dueToday = true
     let action: () -> Void
 
     var body: some View {
@@ -617,15 +621,17 @@ private struct HabitBubble: View {
                 }
                 .frame(width: 54, height: 54)
                 .scaleEffect(done ? 1 : 0.96)
+                .opacity(dueToday || done ? 1 : 0.5)
                 Text(habit.name).font(.caption.weight(.semibold)).lineLimit(1).frame(maxWidth: 72)
-                Text(streak > 0 ? "\(streak) day\(streak == 1 ? "" : "s")" : " ")
+                    .foregroundStyle(dueToday || done ? Color.primary : Color.ink2)
+                Text(!dueToday && !done ? "Not today" : streak > 0 ? "\(streak) day\(streak == 1 ? "" : "s")" : " ")
                     .font(.caption2).foregroundStyle(Color.ink3)
             }
         }
         .buttonStyle(PressableStyle())
         .sensoryFeedback(.success, trigger: done) { _, new in new }
         .accessibilityLabel(habit.name)
-        .accessibilityValue(done ? "Done today" : "Not done")
+        .accessibilityValue(done ? "Done today" : dueToday ? "Not done" : "Not scheduled today")
         .accessibilityHint("Double-tap to check in")
     }
 }
