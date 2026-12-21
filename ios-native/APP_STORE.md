@@ -2,6 +2,15 @@
 
 Copy these into App Store Connect and the website. Nothing here is a secret.
 
+## Web addresses
+
+- Privacy Policy URL: https://getdayboard.app/privacy
+- Support URL: https://getdayboard.app/support
+- Marketing URL: https://getdayboard.app
+- Terms: https://getdayboard.app/terms
+
+Before outside testers or App Review, the "Draft for review" notice on the privacy and terms pages must be gone.
+
 ## 1. Privacy policy additions (dayboard.dev/privacy)
 
 Change "It applies to the DayBoard website and the DayBoard Android app" to:

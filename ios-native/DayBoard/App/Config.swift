@@ -16,4 +16,13 @@ enum Config {
 
     /// The website's API (assistant, Canvas import) that the app shares.
     static let apiBase = URL(string: "https://dayboard.dev")!
+
+    /// DayBoard in a browser, for using it on a computer.
+    static let webApp = URL(string: "https://dayboard.dev")!
+
+    /// The public website: what DayBoard is, help, and the legal pages.
+    static let website = URL(string: "https://getdayboard.app")!
+    static let support = website.appending(path: "support")
+    static let privacyPolicy = website.appending(path: "privacy")
+    static let terms = website.appending(path: "terms")
 }

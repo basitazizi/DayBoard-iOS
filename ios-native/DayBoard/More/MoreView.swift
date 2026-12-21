@@ -30,10 +30,10 @@ struct MoreView: View {
                         }
                     }
 
-                    Link(destination: URL(string: "https://dayboard.dev")!) {
+                    Link(destination: Config.webApp) {
                         HStack {
-                            Image(systemName: "globe")
-                            Text("Open dayboard.dev")
+                            Image(systemName: "desktopcomputer")
+                            Text("Use on a computer: dayboard.dev")
                             Spacer()
                             Image(systemName: "arrow.up.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.ink3)
                         }

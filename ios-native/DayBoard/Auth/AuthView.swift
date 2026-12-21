@@ -239,8 +239,9 @@ struct AuthView: View {
             Text("Without an account, your data stays on this phone only.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            HStack(spacing: 4) {
-                Link("Privacy Policy", destination: URL(string: "https://dayboard.dev/privacy")!)
+            HStack(spacing: 18) {
+                Link("Privacy Policy", destination: Config.privacyPolicy)
+                Link("Terms of Service", destination: Config.terms)
             }
             .font(.caption)
         }

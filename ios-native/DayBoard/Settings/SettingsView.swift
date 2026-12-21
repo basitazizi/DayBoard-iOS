@@ -399,7 +399,7 @@ struct ProfileSettings: View {
                 }
             }
             .padding(.top, 16)
-            Link(destination: URL(string: "https://dayboard.dev/privacy")!) {
+            Link(destination: Config.privacyPolicy) {
                 Text("Read how your information is handled in the ") + Text("privacy policy").underline().bold() + Text(".")
             }
             .font(.footnote).foregroundStyle(Color.ink3).padding(.top, 14)
@@ -736,6 +736,8 @@ struct GeneralSettings: View {
 
             SmartScanCard()
 
+            AboutCard()
+
             DBCard {
                 CardHeader(title: "Start over")
                 SettingLine(title: "Reset appearance and layout", detail: "Colours, font, background and Today's cards go back to the defaults. Your profile and data stay.", first: true) {
@@ -746,6 +748,46 @@ struct GeneralSettings: View {
             .confirmationDialog("Reset appearance and layout?", isPresented: $confirmLook, titleVisibility: .visible) {
                 Button("Reset", role: .destructive) { store.resetAppearance() }
             }
+        }
+    }
+}
+
+/// DayBoard outside the app: the web app for a computer, the public website, help and the legal pages.
+private struct AboutCard: View {
+    var body: some View {
+        DBCard {
+            CardHeader(title: "About DayBoard")
+            VStack(spacing: 0) {
+                row("Use DayBoard on a computer", detail: "dayboard.dev", icon: "desktopcomputer", to: Config.webApp)
+                row("Website", detail: "getdayboard.app", icon: "globe", to: Config.website)
+                row("Help and support", icon: "questionmark.circle", to: Config.support)
+                row("Privacy Policy", icon: "hand.raised", to: Config.privacyPolicy)
+                row("Terms of Service", icon: "doc.text", to: Config.terms)
+            }
+        }
+    }
+
+    private func row(_ title: String, detail: String? = nil, icon: String, to url: URL) -> some View {
+        VStack(spacing: 0) {
+            if url != Config.webApp { Divider().overlay(Color.line) }
+            Link(destination: url) {
+                HStack(spacing: 12) {
+                    Image(systemName: icon).foregroundStyle(Color.ink2).frame(width: 26)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title).font(.body.weight(.semibold))
+                        if let detail { Text(detail).font(.footnote).foregroundStyle(Color.ink2) }
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "arrow.up.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.ink3)
+                }
+                .foregroundStyle(.primary)
+                .multilineTextAlignment(.leading)
+                .frame(minHeight: 44)
+                .padding(.vertical, 5)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
         }
     }
 }
