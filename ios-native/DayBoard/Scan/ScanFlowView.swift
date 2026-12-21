@@ -13,6 +13,9 @@ struct ScanFlowView: View {
     @Environment(\.dismiss) private var dismiss
     /// Closes the + sheet too, when the person goes to see their schedule.
     var onFinish: () -> Void = {}
+    /// During first-run setup there is no board to save to yet: the confirmed items are handed over
+    /// here instead, and saved once the person is signed in.
+    var collect: (([ScheduleItem]) -> Void)?
 
     @State private var model = ScanModel()
     @State private var photoItem: PhotosPickerItem?
@@ -29,7 +32,7 @@ struct ScanFlowView: View {
                 switch model.step {
                 case .choose: chooseStep
                 case .prepare, .reading: prepareStep
-                case .review: ScanReviewView(model: model)
+                case .review: ScanReviewView(model: model, collect: collect.map { hand in { items in hand(items); close() } })
                 case .done: doneStep
                 }
             }

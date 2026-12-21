@@ -8,6 +8,8 @@ struct ScanReviewView: View {
     @Environment(AuthStore.self) private var auth
     @Environment(\.palette) private var palette
     let model: ScanModel
+    /// First-run setup takes the confirmed items instead of saving them (see `ScanFlowView.collect`).
+    var collect: (([ScheduleItem]) -> Void)?
 
     @State private var showPicture = true
     @State private var editing: ScheduleItem?
@@ -183,11 +185,16 @@ struct ScanReviewView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if auth.userID == nil {
-                Label("Not signed in, so these are saved on this phone only.", systemImage: "iphone")
+                Label(collect == nil ? "Not signed in, so these are saved on this phone only." : "Kept on this phone until you sign in.", systemImage: "iphone")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Button {
-                Task { await model.save(store: store) }
+                if let collect {
+                    Haptics.success()
+                    collect(model.confirmedItems)
+                } else {
+                    Task { await model.save(store: store) }
+                }
             } label: {
                 if model.saving {
                     HStack(spacing: 8) { ProgressView(); Text("Saving…") }

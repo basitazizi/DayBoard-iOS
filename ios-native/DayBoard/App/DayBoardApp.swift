@@ -45,7 +45,7 @@ struct RootView: View {
                 case .signedOut:
                     if hasOnboarded {
                         AuthView()
-                            .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
+                            .transition(.opacity)
                     } else {
                         OnboardingView { withAnimation(.smooth(duration: 0.5)) { hasOnboarded = true } }
                             .transition(.opacity)

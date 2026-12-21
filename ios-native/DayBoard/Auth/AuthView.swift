@@ -80,7 +80,7 @@ struct AuthView: View {
             Color.clear.frame(height: 0).id("top")
             if focus == nil {
                 if let setup {
-                    BoardPreview(answers: setup, sample: false)
+                    BoardPreview(answers: setup)
                         .environment(\.palette, Palette.named(setup.accent, custom: nil))
                         .padding(.bottom, 6)
                         .transition(.scale(scale: 0.95).combined(with: .opacity))

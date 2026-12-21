@@ -249,6 +249,9 @@ final class ScanModel {
 
     // MARK: Saving
 
+    /// The ticked new items, for first-run setup (nothing is saved here).
+    var confirmedItems: [ScheduleItem] { visibleItems.filter { decisions[$0.id] == .add && canAdd($0) } }
+
     func save(store: DataStore) async {
         guard !saving else { return }
         let adds = visibleItems.filter { decisions[$0.id] == .add && canAdd($0) }

@@ -29,11 +29,11 @@ nonisolated struct ScanDocument: Equatable {
 }
 
 /// One thing Smart Scan found, as the person reviews and edits it.
-nonisolated struct ScheduleItem: Identifiable, Equatable, Hashable {
-    enum Kind: String, Hashable { case event, classItem, assignment, exam }
+nonisolated struct ScheduleItem: Identifiable, Equatable, Hashable, Codable {
+    enum Kind: String, Hashable, Codable { case event, classItem, assignment, exam }
 
     /// Things the parser wasn't sure about. Any of these keeps the item unselected until the person checks it.
-    enum Doubt: String, Hashable, CaseIterable {
+    enum Doubt: String, Hashable, CaseIterable, Codable {
         case guessedYear, guessedMonth, ambiguousDate, weekdayMismatch, ambiguousTime
         case endFromNextRow, overnight, lowConfidence, guessedTitle, dateFromPosition
     }
