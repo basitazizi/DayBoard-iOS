@@ -1,5 +1,6 @@
 import SwiftUI
 import UserNotifications
+import AuthenticationServices
 
 @main
 struct DayBoardApp: App {
@@ -30,6 +31,7 @@ struct DayBoardApp: App {
 /// Decides what to show: the launch animation, the first-run walkthrough, sign-in, or the app.
 struct RootView: View {
     @Environment(AuthStore.self) private var auth
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage("hasOnboarded") private var hasOnboarded = false
     @AppStorage("appearance") private var appearance = Appearance.system
     @State private var launchFinished = false
@@ -76,6 +78,17 @@ struct RootView: View {
                 Task { await LiveActivities.shared.end() }
                 WidgetSync.clear()
             }
+        }
+        // Someone can stop using their Apple Account with DayBoard in iPhone Settings at any time.
+        .task(id: auth.userID) { await auth.checkAppleAccess() }
+        .onChange(of: scenePhase) { if scenePhase == .active { Task { await auth.checkAppleAccess() } } }
+        .onReceive(NotificationCenter.default.publisher(for: ASAuthorizationAppleIDProvider.credentialRevokedNotification)) { _ in
+            Task { await auth.checkAppleAccess() }
+        }
+        .alert("DayBoard", isPresented: Binding { launchFinished && auth.notice != nil } set: { if !$0 { auth.notice = nil } }) {
+            Button("OK") {}
+        } message: {
+            Text(auth.notice ?? "")
         }
     }
 

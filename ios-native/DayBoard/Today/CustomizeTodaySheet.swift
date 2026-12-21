@@ -98,7 +98,7 @@ struct CustomizeTodaySheet: View {
                 } header: {
                     Text("Widgets")
                 } footer: {
-                    Text("Drag to reorder. This layout is for your iPhone, so it won't change dayboard.dev or the Android app.")
+                    Text("Drag to reorder. This layout is for your iPhone, so it won't change dayboard.dev or your other devices.")
                 }
 
                 if slots.first(where: { $0.id == .countdown })?.visible == true {

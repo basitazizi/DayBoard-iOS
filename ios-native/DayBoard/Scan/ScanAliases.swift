@@ -51,6 +51,11 @@ enum ScanAliases {
         save(entries, userID)
     }
 
+    /// Forgets everything for one account, when it's deleted.
+    static func clear(_ userID: UUID) {
+        try? FileManager.default.removeItem(at: url(userID))
+    }
+
     static func remove(_ key: String, userID: UUID?) {
         save(load(userID).filter { $0.key != key }, userID)
     }

@@ -13,6 +13,11 @@ struct AssistantView: View {
     @State private var thinking = false
     @State private var cloud: Bool?
     @State private var includeNotes = false
+    /// A question waiting for permission to be sent to Anthropic.
+    @State private var waiting: String?
+    @State private var askConsent = false
+    @State private var stayOnPhone = false
+    @State private var consented = false
     @FocusState private var focused: Bool
 
     struct Turn: Identifiable, Hashable {
@@ -57,7 +62,21 @@ struct AssistantView: View {
                 }
             }
         }
+        .alert("Send this to Anthropic?", isPresented: $askConsent, presenting: waiting) { question in
+            Button("Allow") {
+                AIConsent.set(true, for: auth.userID)
+                consented = true
+                ask(question)
+            }
+            Button("Answer on this iPhone", role: .cancel) {
+                stayOnPhone = true
+                ask(question)
+            }
+        } message: { _ in
+            Text("The full assistant uses AI from Anthropic. If you allow it, your questions, first name and a summary of your tasks, classes, calendar, exams, habits and focus time are sent there to write the answer. Your notes are included only when you ask about them. You can turn this off here any time.")
+        }
         .task {
+            consented = AIConsent.given(by: auth.userID)
             cloud = await Self.cloudEnabled()
             if let question = router.assistantQuestion {
                 includeNotes = router.assistantIncludesNotes
@@ -95,6 +114,17 @@ struct AssistantView: View {
                 }
             }
             .padding(.top, 14)
+            if consented {
+                HStack(spacing: 6) {
+                    Text("Full answers use AI from Anthropic.").foregroundStyle(Color.ink2)
+                    Button("Turn off") {
+                        AIConsent.set(false, for: auth.userID)
+                        consented = false
+                        stayOnPhone = false
+                    }
+                }
+                .font(.footnote).padding(.top, 12)
+            }
         }
     }
 
@@ -149,6 +179,15 @@ struct AssistantView: View {
     private func send(_ text: String) {
         let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty, !thinking else { return }
+        if auth.isSignedIn, cloud != false, !AIConsent.given(by: auth.userID), !stayOnPhone {
+            waiting = question
+            askConsent = true
+            return
+        }
+        ask(question)
+    }
+
+    private func ask(_ question: String) {
         draft = ""
         turns.append(Turn(role: "user", text: question))
         thinking = true
@@ -162,7 +201,7 @@ struct AssistantView: View {
 
     private func answer() async -> Turn {
         let question = turns.last?.text ?? ""
-        guard auth.isSignedIn, cloud != false else {
+        guard auth.isSignedIn, cloud != false, AIConsent.given(by: auth.userID) else {
             let local = LocalAssistant.answer(question, store: store)
             return Turn(role: "assistant", text: local + (auth.isSignedIn ? "" : "\n\nSign in to ask anything."), onDevice: true)
         }
@@ -171,7 +210,7 @@ struct AssistantView: View {
             let body: [String: Any] = [
                 "mode": "chat",
                 "messages": turns.suffix(12).map { ["role": $0.role, "content": $0.text] },
-                "context": store.assistantContext(name: auth.firstName ?? auth.displayName ?? "", includeNotes: includeNotes, focus: focus)
+                "context": store.assistantContext(name: auth.firstName ?? "", includeNotes: includeNotes, focus: focus)
             ]
             let json = try await WebAPI.post("api/assistant", body: body)
             return Turn(role: "assistant", text: (json["reply"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Done.",
@@ -226,6 +265,19 @@ struct AssistantView: View {
             if action == "reschedule", date == nil, time == nil { return nil }
             return AssistantChange(action: action, target: target, targetID: id, title: item["title"] as? String ?? "item", date: date, time: time)
         }
+    }
+}
+
+/// Whether this account agreed to send questions to Anthropic, remembered on this phone.
+enum AIConsent {
+    static func key(_ id: UUID) -> String { "assistant-consent-\(id.uuidString.lowercased())" }
+
+    static func given(by id: UUID?) -> Bool {
+        id.map { UserDefaults.standard.bool(forKey: key($0)) } ?? false
+    }
+
+    static func set(_ allowed: Bool, for id: UUID?) {
+        if let id { UserDefaults.standard.set(allowed, forKey: key(id)) }
     }
 }
 

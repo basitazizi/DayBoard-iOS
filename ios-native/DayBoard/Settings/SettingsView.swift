@@ -421,6 +421,7 @@ private struct DeleteAccountCard: View {
     @State private var typed = ""
     @State private var busy = false
     @State private var error: String?
+    @State private var appleCancelled = false
 
     var body: some View {
         DBCard {
@@ -439,11 +440,19 @@ private struct DeleteAccountCard: View {
                         .buttonStyle(SoftButtonStyle(small: true))
                         .foregroundStyle(palette.color(.rose))
                         .disabled(typed.trimmingCharacters(in: .whitespaces) != "DELETE" || busy)
-                    Button("Cancel") { open = false; typed = ""; error = nil }
+                    Button("Cancel") { open = false; typed = ""; error = nil; appleCancelled = false }
                         .buttonStyle(SoftButtonStyle(small: true))
                 }
                 .padding(.top, 10)
                 if let error { Text(error).font(.footnote).foregroundStyle(palette.color(.rose)).padding(.top, 6) }
+                if appleCancelled {
+                    // Someone who can't confirm with Apple must still be able to delete their account.
+                    Button("Delete without confirming with Apple", role: .destructive) { remove(skipApple: true) }
+                        .buttonStyle(SoftButtonStyle(small: true))
+                        .foregroundStyle(palette.color(.rose))
+                        .disabled(typed.trimmingCharacters(in: .whitespaces) != "DELETE" || busy)
+                        .padding(.top, 6)
+                }
             } else {
                 Button { open = true } label: { Label("Delete account", systemImage: "trash") }
                     .buttonStyle(SoftButtonStyle(small: true))
@@ -453,13 +462,20 @@ private struct DeleteAccountCard: View {
         }
     }
 
-    private func remove() {
+    private func remove(skipApple: Bool = false) {
         busy = true
+        error = nil
+        appleCancelled = false
         Task {
-            do { try await auth.deleteAccount() }
+            do { try await auth.deleteAccount(skipApple: skipApple) }
             catch {
                 busy = false
-                self.error = "Your account could not be deleted. Please try again."
+                if case AuthError.appleCancelled = error {
+                    appleCancelled = true
+                    self.error = error.localizedDescription
+                } else {
+                    self.error = "Your account could not be deleted. Please try again."
+                }
             }
         }
     }

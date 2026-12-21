@@ -7,5 +7,5 @@ cd "$(dirname "$0")/.."
 out=$(mktemp -d)
 sed '/^\/\/ MARK: - The checkbox/,$d' Shared/WidgetSnapshot.swift | sed 's/^import AppIntents$//' > "$out/WidgetSnapshotCore.swift"
 cp Tests/LogicTests.swift "$out/main.swift"
-swiftc -swift-version 5 -o "$out/logic" DayBoard/Data/WeekLoad.swift DayBoard/Data/InsightMath.swift DayBoard/Scan/Core/*.swift Tests/ScanTests.swift Tests/MatchTests.swift Tests/InsightTests.swift "$out/WidgetSnapshotCore.swift" "$out/main.swift"
+swiftc -swift-version 5 -o "$out/logic" DayBoard/Data/WeekLoad.swift DayBoard/Data/InsightMath.swift DayBoard/Auth/AppleRules.swift DayBoard/Scan/Core/*.swift Tests/ScanTests.swift Tests/MatchTests.swift Tests/InsightTests.swift Tests/AppleTests.swift "$out/WidgetSnapshotCore.swift" "$out/main.swift"
 "$out/logic"
