@@ -20,23 +20,27 @@ struct ScanReviewView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 picture
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Extracted Schedule Items").font(.title3.weight(.bold))
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("\(model.visibleItems.isEmpty ? model.items.count : model.visibleItems.count) found")
+                            .font(.title2.weight(.bold)).accessibilityAddTraits(.isHeader)
+                        Spacer()
+                        if !model.selectable.isEmpty {
+                            Button(model.allSelected ? "Deselect all" : "Select all") {
+                                if model.allSelected { model.deselectAll() } else { model.selectAllValid() }
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .tint(palette.accent)
+                            .frame(minHeight: 44)
+                        }
+                    }
                     Text(summary).font(.subheadline).foregroundStyle(Color.ink2)
                 }
                 if !model.groups.isEmpty { groupPicker }
-                if !model.items(in: .newItem).isEmpty {
-                    HStack {
-                        Button("Select all valid") { model.selectAllValid() }
-                        Spacer()
-                        Button("Deselect all") { model.deselectAll() }
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .tint(palette.accent)
-                }
-                section(.newItem, "New Items", note: nil)
-                section(.possibleUpdate, "Possible Updates", note: "These look like items you already have, with something changed. Nothing changes unless you choose Update.")
-                section(.needsReview, "Needs Review", note: "Check these before adding them.")
+                if model.needsWeek { WeekQuestion(model: model) }
+                section(.newItem, "New", note: nil)
+                section(.possibleUpdate, "Possible updates", note: "These look like items you already have, with something changed. Nothing changes unless you choose Update.")
+                section(.needsReview, "Needs a look", note: "Check these before adding them.")
                 alreadySection
             }
             .padding(.horizontal, 20)
@@ -57,8 +61,7 @@ struct ScanReviewView: View {
         if !model.groups.isEmpty && model.chosenGroup == nil {
             return "We found \(model.items.count) shifts for \(model.groups.count) people. Choose whose shifts to add."
         }
-        let shown = model.visibleItems.count
-        return "We found \(shown) potential schedule item\(shown == 1 ? "" : "s"). Review and select the ones you would like to add."
+        return "Only what you tick is added."
     }
 
     @ViewBuilder private func section(_ group: ScanReview.Group, _ title: String, note: String?) -> some View {
@@ -81,7 +84,7 @@ struct ScanReviewView: View {
                     withAnimation(.snappy) { showAlready.toggle() }
                 } label: {
                     HStack {
-                        sectionHeader("Already Added", count: items.count)
+                        sectionHeader("Already in your calendar", count: items.count)
                         Spacer()
                         Image(systemName: showAlready ? "chevron.up" : "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(Color.ink3)
                     }
@@ -114,6 +117,8 @@ struct ScanReviewView: View {
                             conflict: model.conflicts[item.id], course: course(for: item, review: review),
                             onDecide: { model.set($0, for: item) }, onEdit: { editing = item },
                             onChooseCourse: { choosingCourse = item },
+                            onAnswer: { model.answer($0, store: store) },
+                            asksWeekAbove: model.weekItems.contains(item.id), typed: model.typing,
                             onRemove: { withAnimation(.snappy) { model.remove(item, store: store) } })
             .transition(.opacity.combined(with: .scale(scale: 0.96)))
     }
@@ -170,8 +175,8 @@ struct ScanReviewView: View {
         let adds = model.addCount, updates = model.updateCount
         switch (adds, updates) {
         case (0, 0): return "Select items to add"
-        case (_, 0): return "Add \(adds) Item\(adds == 1 ? "" : "s") to Schedule"
-        case (0, _): return "Update \(updates) Item\(updates == 1 ? "" : "s")"
+        case (_, 0): return "Add \(adds) item\(adds == 1 ? "" : "s")"
+        case (0, _): return "Update \(updates) item\(updates == 1 ? "" : "s")"
         default: return "Add \(adds) · Update \(updates)"
         }
     }
@@ -213,6 +218,61 @@ struct ScanReviewView: View {
     }
 }
 
+// MARK: - Which week
+
+/// Asked once when the picture only shows weekdays.
+private struct WeekQuestion: View {
+    @Environment(DataStore.self) private var store
+    @Environment(\.palette) private var palette
+    let model: ScanModel
+    @State private var picking = false
+    @State private var date = Date.now
+
+    private var thisWeek: String { ScheduleItem.monday(of: DayKey.today) }
+    private var nextWeek: String { DayKey.adding(7, to: thisWeek) }
+    private var other: String? { model.chosenWeek.flatMap { $0 == thisWeek || $0 == nextWeek ? nil : $0 } }
+
+    private func days(_ monday: String) -> String {
+        guard let first = DayKey.date(monday), let last = DayKey.date(DayKey.adding(6, to: monday)) else { return "" }
+        return (first..<last).formatted(.interval.month(.abbreviated).day())
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Which week are these for?", systemImage: "calendar").font(.headline)
+            Text(model.typing ? "You only wrote weekdays." : "The picture only shows weekdays.").font(.footnote).foregroundStyle(Color.ink2)
+            choice("This week", days(thisWeek), on: model.chosenWeek == thisWeek) { model.choose(week: thisWeek, store: store) }
+            choice("Next week", days(nextWeek), on: model.chosenWeek == nextWeek) { model.choose(week: nextWeek, store: store) }
+            choice("Other", other.map(days) ?? "Pick any day in the week", on: other != nil || picking) { withAnimation(.snappy) { picking.toggle() } }
+            if picking {
+                DatePicker("A day in that week", selection: $date, displayedComponents: .date)
+                    .font(.subheadline)
+                    .onChange(of: date) { model.choose(week: ScheduleItem.monday(of: DayKey.key(date)), store: store) }
+            }
+        }
+        .padding(14)
+        .background(model.chosenWeek == nil ? palette.soft(.amber) : Color.surface, in: .rect(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.line))
+        .animation(.snappy, value: model.chosenWeek)
+    }
+
+    private func choice(_ title: String, _ detail: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(on ? palette.accent : Color.ink3)
+                Text(title).font(.subheadline.weight(.semibold))
+                Spacer(minLength: 8)
+                Text(detail).font(.footnote).foregroundStyle(Color.ink2)
+            }
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
 // MARK: - One item
 
 struct ScanItemCard: View {
@@ -226,11 +286,50 @@ struct ScanItemCard: View {
     var onDecide: (ScanModel.Decision) -> Void
     var onEdit: () -> Void
     var onChooseCourse: () -> Void
+    var onAnswer: (ScheduleItem) -> Void
+    /// The week is asked once, above all the cards.
+    var asksWeekAbove = false
+    /// Typed by the person, not read from a picture.
+    var typed = false
     var onRemove: () -> Void
 
+    private var asksYear: Bool { item.doubts.contains(.guessedYear) && item.date != nil }
+    private var asksEnd: Bool { !item.isDeadline && !item.allDay && item.start != nil && item.end == nil }
+
+    /// What to check, apart from what the quick questions below ask.
     private var warnings: [String] {
-        item.problems.map(\.message) + ScheduleItem.Doubt.allCases.filter(item.doubts.contains).map { ScanItemCard.message($0) }
+        item.problems.filter { !(asksEnd && $0 == .missingEnd) }.map(\.message)
+            + ScheduleItem.Doubt.allCases.filter { doubt in
+                item.doubts.contains(doubt) && doubt.needsCheck && !(doubt == .guessedYear && asksYear) && !(doubt == .guessedWeek && asksWeekAbove)
+            }.map { ScanItemCard.message($0) }
             + review.notes + [conflict].compactMap { $0 }
+    }
+
+    @ViewBuilder private var questions: some View {
+        if asksYear, let year = item.date?.prefix(4) {
+            question("Is this \(year)? \(typed ? "You didn't write a year." : "The picture has no year.")") {
+                Button("Yes, \(year)") { onAnswer(item.settled(.guessedYear)) }.buttonStyle(AccentButtonStyle(small: true))
+                Button("Change", action: onEdit).buttonStyle(SoftButtonStyle(small: true))
+            }
+        }
+        if asksEnd {
+            question("No end time shown") {
+                Button("1 hour") { onAnswer(item.lasting(minutes: 60)) }.buttonStyle(AccentButtonStyle(small: true))
+                Button("Set end", action: onEdit).buttonStyle(SoftButtonStyle(small: true))
+            }
+        }
+    }
+
+    private func question(_ text: String, @ViewBuilder answers: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(text, systemImage: "questionmark.circle.fill")
+                .font(.footnote.weight(.semibold)).foregroundStyle(palette.color(.amber))
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) { answers() }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.soft(.amber), in: .rect(cornerRadius: 12, style: .continuous))
     }
 
     private var ticked: Bool { decision == .add }
@@ -250,6 +349,9 @@ struct ScanItemCard: View {
                     if review.group == .alreadyAdded, let existing = review.existing {
                         Label("Already on your schedule as \(existing.title)", systemImage: "checkmark.circle")
                             .font(.caption).foregroundStyle(Color.ink2)
+                    }
+                    if item.doubts.contains(.assumedYear) {
+                        Text(Self.message(.assumedYear)).font(.caption).foregroundStyle(Color.ink2)
                     }
                     ForEach(warnings, id: \.self) { warning in
                         Label(warning, systemImage: "exclamationmark.triangle.fill")
@@ -274,6 +376,7 @@ struct ScanItemCard: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Color.ink2)
             }
+            questions
             if review.needsCourseChoice || (review.course.named && review.course.courseID == nil && item.courseID == nil && item.isDeadline) {
                 Button(action: onChooseCourse) {
                     Label("Choose course", systemImage: "books.vertical")
@@ -312,7 +415,7 @@ struct ScanItemCard: View {
                 .accessibilityHidden(true)
         } else {
             Button { onDecide(ticked ? .skip : .add) } label: {
-                Image(systemName: ticked ? "checkmark.square.fill" : "square")
+                Image(systemName: ticked ? "checkmark.circle.fill" : "circle")
                     .font(.title2)
                     .foregroundStyle(ticked ? palette.accent : canAdd ? Color.ink3 : Color.line)
                     .frame(width: 44, height: 44)
@@ -392,7 +495,18 @@ struct ScanItemCard: View {
         var parts: [String] = []
         switch item.kind {
         case .event, .assignment, .exam:
-            if let date = item.date, let d = DayKey.date(date) { parts.append(d.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())) }
+            if let date = item.date, let d = DayKey.date(date) {
+                // The year is shown whenever it was worked out or isn't this one.
+                let inferred = !item.doubts.isDisjoint(with: [.assumedYear, .guessedYear, .guessedMonth]) || date.prefix(4) != DayKey.today.prefix(4)
+                let style = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day()
+                var text = d.formatted(inferred ? style.year() : style)
+                if item.kind == .event, !item.weekdays.isEmpty {
+                    let names = Calendar.current.shortWeekdaySymbols
+                    text = "Every " + item.weekdays.map { names[$0] }.joined(separator: " & ") + " from " + text
+                }
+                if let last = item.endDate.flatMap({ DayKey.date($0) }) { text += " – " + last.formatted(style) }
+                parts.append(text)
+            }
             else { parts.append("No date") }
         case .classItem:
             let names = Calendar.current.shortWeekdaySymbols
@@ -403,7 +517,7 @@ struct ScanItemCard: View {
         } else if let start = item.start {
             parts.append(item.end.map { "\(DayKey.timeLabel(start)) – \(DayKey.timeLabel($0))" } ?? "from \(DayKey.timeLabel(start))")
         } else {
-            parts.append("No time")
+            parts.append(item.allDay ? "All day" : "No time")
         }
         return parts.joined(separator: " · ")
     }
@@ -440,7 +554,12 @@ struct ScanItemCard: View {
         case .endFromNextRow: "End time taken from the next row. Check it."
         case .overnight: "Ends the next morning."
         case .lowConfidence: "Hard to read. Check the details."
-        case .guessedTitle: "Title taken from the page heading."
+        case .guessedTitle: "The name is a guess. Check it."
+        case .relativeDate: "Counted from today. Check the date."
+        case .guessedWeek: "Only the weekday is shown. Check that this is the right week."
+        case .recurrence: "This looks like it repeats. Check the days and the first date."
+        case .severalDays: "Runs over several days. DayBoard adds the first day and notes the last."
+        case .assumedYear: "No year shown, so this year is used."
         case .dateFromPosition: "The day number wasn't readable, so the date comes from its place in the calendar. Check it."
         }
     }
@@ -541,10 +660,16 @@ struct ScanItemEditor: View {
                             timeRow(item.kind == .assignment ? "Due at" : "Starts", minutes: $item.start)
                         }
                     } else {
-                        timeRow("Starts", minutes: $item.start)
-                        timeRow("Ends", minutes: $item.end)
+                        if item.kind == .event { Toggle("All day", isOn: $item.allDay) }
+                        if !item.allDay {
+                            timeRow("Starts", minutes: $item.start)
+                            timeRow("Ends", minutes: $item.end)
+                        }
                         if item.overnight { Text("Ends the next morning.").font(.footnote).foregroundStyle(Color.ink2) }
                     }
+                }
+                if item.kind == .event {
+                    Section("Repeats every") { weekdayPicker }
                 }
                 if item.kind == .assignment {
                     Section("Type") {

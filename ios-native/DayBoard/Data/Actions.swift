@@ -12,7 +12,7 @@ extension AgendaEntry {
         switch source {
         case .task, .assignment: true
         case let .event(event): !event.repeats
-        case .course, .exam: false
+        case .course, .exam, .phone: false
         }
     }
 

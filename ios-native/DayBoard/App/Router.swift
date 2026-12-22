@@ -30,10 +30,10 @@ final class Router {
     var morePath: [Tool] = []
     /// A question to put to the assistant when it opens.
     var assistantQuestion: String?
-    /// Send notes along with that question (Summarize / Quiz me).
-    var assistantIncludesNotes = false
     /// A task to focus on when Focus opens.
     var focusTaskID: String?
+    /// A day for the Calendar tab to show when it opens (after a scan).
+    var calendarDay: String?
     /// Which settings tab to open.
     var settingsTab: String?
 

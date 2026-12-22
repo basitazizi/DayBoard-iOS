@@ -75,9 +75,16 @@ extension DataStore {
                 .filter { key in DayKey.date(key).map { item.weekdays.contains(DayKey.weekday($0)) } ?? false }
         default: days = item.date.map { [$0] } ?? []
         }
+        // The same thing from a calendar on this iPhone: worth knowing before adding it a second time.
+        if item.kind == .event, let day = item.date {
+            let known = [PhoneEvents.Known(title: item.title, start: item.start, due: nil)]
+            if let same = PhoneCalendars.shared.pieces(on: day).first(where: { PhoneEvents.isDuplicate($0, of: known) }) {
+                return "Already in your iPhone calendar (\(same.event.calendarName))"
+            }
+        }
         for day in days {
             if let entry = agenda(on: day).first(where: { entry in
-                overlap(entry.start, entry.end) && !(existingID.map { entry.id.contains($0) } ?? false) && entry.title.lowercased() != item.title.lowercased()
+                isBusy(entry) && overlap(entry.start, entry.end) && !(existingID.map { entry.id.contains($0) } ?? false) && entry.title.lowercased() != item.title.lowercased()
             }) {
                 let time = entry.start.map { DayKey.timeLabel($0) } ?? ""
                 return "Overlaps \(entry.title)\(time.isEmpty ? "" : " at \(time)")"
@@ -100,18 +107,20 @@ extension DataStore {
         let course: AnyJSON = courseID.flatMap { $0.isEmpty ? nil : AnyJSON.string($0) } ?? .null
         switch item.kind {
         case .event:
-            guard let date = item.date, let start = item.start, let end = item.end else { return nil }
+            guard let date = item.date, item.allDay || (item.start != nil && item.end != nil) else { return nil }
+            let last = item.endDate.flatMap { DayKey.date($0) }?.formatted(.dateTime.month(.wide).day().year())
             return ("events", [
                 "id": id,
                 "title": .string(title),
                 "event_date": .string(date),
-                "start_time": .string(Self.timeKey(start)),
-                "end_time": .string(Self.timeKey(end)),
-                "all_day": .bool(false),
+                "start_time": item.allDay ? .null : item.start.map { .string(Self.timeKey($0)) } ?? .null,
+                "end_time": item.allDay ? .null : item.end.map { .string(Self.timeKey($0)) } ?? .null,
+                "all_day": .bool(item.allDay),
                 "category": .string(EventEditor.categories.contains(item.category) ? item.category : "other"),
                 "location": location.isEmpty ? .null : .string(location),
-                "description": .string(""),
-                "repeat_type": .string("never"),
+                "description": .string(last.map { "Runs through \($0)." } ?? ""),
+                "repeat_type": .string(item.weekdays.isEmpty ? "never" : "custom"),
+                "repeat_days": item.weekdays.isEmpty ? .null : .array(item.weekdays.map { .integer($0) }),
                 "auto_planned": .bool(false),
                 "priority": .string("medium"),
                 "status": .string("upcoming")

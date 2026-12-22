@@ -13,6 +13,8 @@ struct DayBoardApp: App {
         _store = State(initialValue: store)
         // Set up here because a Live Activity button can start the app without showing a screen.
         LiveActivities.shared.configure(auth: auth, store: store)
+        // Has to be set before the app finishes starting, or iOS won't use it.
+        UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
         // A focus session doesn't survive the app being closed, so neither should its alert.
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Reminders.focusID])
     }
@@ -77,6 +79,7 @@ struct RootView: View {
             if state == .signedOut {
                 Task { await LiveActivities.shared.end() }
                 WidgetSync.clear()
+                Task { await Reminders.clear() }
             }
         }
         // Someone can stop using their Apple Account with DayBoard in iPhone Settings at any time.

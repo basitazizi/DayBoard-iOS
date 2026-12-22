@@ -14,6 +14,8 @@ nonisolated struct ScanDocument: Equatable {
     struct Line: Equatable {
         var text: String
         var confidence: Float = 1
+        /// How tall the text is, as a share of the picture. The biggest line on a flyer is its title. 0 = unknown.
+        var height: Double = 0
     }
 
     var title: String?
@@ -36,6 +38,18 @@ nonisolated struct ScheduleItem: Identifiable, Equatable, Hashable, Codable {
     enum Doubt: String, Hashable, CaseIterable, Codable {
         case guessedYear, guessedMonth, ambiguousDate, weekdayMismatch, ambiguousTime
         case endFromNextRow, overnight, lowConfidence, guessedTitle, dateFromPosition
+        /// Read from words like "tomorrow" or "next Friday", counted from today.
+        case relativeDate
+        /// Only a weekday is shown ("Monday 9–5"), so the week is a guess.
+        case guessedWeek
+        /// Repeats: how often or from when needs checking.
+        case recurrence
+        /// Runs over several days (`endDate`).
+        case severalDays
+        /// No year shown and this year fits. Shown to the person, but it doesn't hold the item back.
+        case assumedYear
+
+        var needsCheck: Bool { self != .assumedYear }
     }
 
     /// The id the saved row gets. Made once, so a retry can never save the same item twice.
@@ -45,7 +59,12 @@ nonisolated struct ScheduleItem: Identifiable, Equatable, Hashable, Codable {
     /// `yyyy-MM-dd`, for one-off events.
     var date: String?
     /// 0 = Sunday … 6 = Saturday, for classes.
+    /// On an event, the weekdays it repeats on every week.
     var weekdays: [Int] = []
+    /// `yyyy-MM-dd`, the last day of something that runs over several days.
+    var endDate: String?
+    /// Takes the whole day, so it needs no times.
+    var allDay = false
     /// Minutes after midnight.
     var start: Int?
     var end: Int?
@@ -121,7 +140,7 @@ nonisolated extension ScheduleItem {
             if weekdays.isEmpty { found.append(.missingDays) }
         }
         // An assignment or exam can be date-only; events and classes need both times.
-        guard !isDeadline else { return found }
+        guard !isDeadline, !allDay else { return found }
         if start == nil { found.append(.missingStart) }
         if end == nil { found.append(.missingEnd) }
         if let minutes, minutes < 5 || minutes > 24 * 60 { found.append(.badDuration) }
@@ -130,7 +149,7 @@ nonisolated extension ScheduleItem {
 
     var isComplete: Bool { problems.isEmpty }
     /// Ticked when the review opens: complete and nothing the parser was unsure about.
-    var selectedByDefault: Bool { isComplete && doubts.isEmpty && group == nil }
+    var selectedByDefault: Bool { isComplete && !doubts.contains(where: \.needsCheck) && group == nil }
 }
 
 /// Cleaning recognised text before it's shown or saved.

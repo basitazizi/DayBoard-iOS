@@ -29,7 +29,8 @@ Add a section "On your iPhone":
 
 > - **Smart Scan** reads schedules from your camera or photos entirely on your iPhone. Your photos and the text in them are never sent to us or anyone else. Only the items you choose to add are saved.
 > - **Widgets, Live Activities and reminders** use a copy of your upcoming plans kept on your iPhone.
-> - **The assistant** asks for your permission before it sends anything to Anthropic. You can turn that off in the assistant at any time.
+> - **Your iPhone's calendars.** If you choose to connect them, DayBoard shows events from the calendars on your iPhone beside your plans. It only reads them and never changes them. The events stay on your iPhone: they are not sent to us or anyone else, and disconnecting removes them from DayBoard. They appear in widgets and Live Activities only if you turn that on.
+> - **The assistant** works entirely on your iPhone. Your questions and its answers are never sent anywhere.
 
 Add to the deletion section, and to dayboard.dev/delete-account:
 
@@ -45,10 +46,10 @@ Tracking: **No**. Every type below is **linked to the user** and used only for *
 | Contact Info → Email Address | Account |
 | Identifiers → User ID | Account |
 | User Content → Photos or Videos | Profile picture, if chosen |
-| User Content → Other User Content | Tasks, classes, grades, habits, notes, focus sessions, assistant questions |
+| User Content → Other User Content | Tasks, classes, grades, habits, notes, focus sessions |
 | Other Data | Birthday (month and day), pronouns, timezone |
 
-Smart Scan photos are not collected, because they never leave the iPhone.
+Smart Scan photos and events from the iPhone's calendars are not collected, because they never leave the iPhone.
 
 ## 3. App Review notes
 
@@ -60,8 +61,10 @@ Smart Scan photos are not collected, because they never leave the iPhone.
 >
 > Smart Scan reads a photographed schedule on the device using Apple's Vision framework. Nothing is uploaded, and nothing is added until the user confirms it.
 >
+> Connecting Apple Calendar is optional (More → Settings → General → Calendars). DayBoard asks for full access because iOS has no read-only choice for events, but it only reads them: it never adds, changes or deletes an event, and events stay on the device.
+>
 > Canvas import is optional and uses the calendar feed link that Canvas gives each student.
 
 ## 4. TestFlight "What to Test"
 
-> Please try signing in with Apple, adding classes and tasks, Smart Scan, habits, Insights, widgets and Live Activities. Tell us about anything confusing or broken.
+> Please try signing in with Apple, adding classes and tasks, connecting your iPhone calendars, reminders (More → Settings → General → Notifications), Smart Scan, habits, Insights, widgets and Live Activities. Tell us about anything confusing or broken.

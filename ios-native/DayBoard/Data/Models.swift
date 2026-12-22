@@ -292,6 +292,8 @@ struct AgendaEntry: Identifiable, Hashable {
         case task(TaskItem)
         case assignment(AssignmentItem)
         case exam(ExamItem)
+        /// From a calendar on this iPhone. Look only.
+        case phone(PhoneEvent)
     }
 
     let id: String
@@ -307,6 +309,8 @@ struct AgendaEntry: Identifiable, Hashable {
     var planned = false
     var imported = false
     var tone: Tone = .accent
+
+    var phoneEvent: PhoneEvent? { if case let .phone(event) = source { event } else { nil } }
 
     var sortMinute: Int { start ?? due ?? (allDay ? -1 : 24 * 60) }
 

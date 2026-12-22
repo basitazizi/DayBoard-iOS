@@ -38,6 +38,15 @@ struct CalendarView: View {
                     .listRowSeparator(.hidden)
                 }
 
+                if PhoneCalendars.shared.offersToConnect {
+                    Section {
+                        ConnectCalendarPrompt()
+                            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    }
+                }
+
                 agendaSection
 
                 if selected == today, let free = store.freeTime() {
@@ -53,7 +62,10 @@ struct CalendarView: View {
             .listSectionSpacing(14)
             .scrollContentBackground(.hidden)
             .background(Backdrop(style: store.backdrop, wallpaper: store.wallpaper))
-            .refreshable { await store.load(userID: auth.userID) }
+            .refreshable {
+                await store.load(userID: auth.userID)
+                await PhoneCalendars.shared.refresh(asking: true)
+            }
             .navigationTitle("Calendar")
             .navigationSubtitle("Classes, tasks, exams and habits in one place")
             .toolbar {
@@ -67,6 +79,11 @@ struct CalendarView: View {
                     .buttonStyle(.glassProminent)
                     .tint(palette.accent)
                 }
+            }
+            .onChange(of: router.calendarDay, initial: true) { _, day in
+                guard let day else { return }
+                selected = day
+                router.calendarDay = nil
             }
             .sheet(item: $opened) { EntryDetailSheet(entry: $0).modifier(LookAndFeel()) }
             .sheet(isPresented: $addingEvent) {
@@ -95,7 +112,7 @@ struct CalendarView: View {
             Text(heading)
                 .font(.title2.bold())
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.5)
                 .contentTransition(.numericText())
             Spacer(minLength: 6)
             if selected != today {
@@ -188,11 +205,17 @@ struct CalendarView: View {
                             Text("\(Int(day.suffix(2)) ?? 0)")
                                 .font(.subheadline.weight(isToday || isSelected ? .bold : .medium))
                                 .foregroundStyle(isToday ? palette.onAccent : day.prefix(7) == month ? Color.primary : Color.ink3)
+                                .lineLimit(1).minimumScaleFactor(0.5)
+                                .padding(.horizontal, 3)
                                 .frame(width: 32, height: 32)
                                 .background { if isToday { Circle().fill(palette.accent) } }
                             HStack(spacing: 3) {
                                 ForEach(items.prefix(4)) { item in
-                                    Circle().fill(palette.color(item.tone)).frame(width: 5, height: 5)
+                                    Group {
+                                        // A ring for iPhone calendar events, a dot for DayBoard's own.
+                                        if item.phoneEvent != nil { Circle().strokeBorder(palette.color(item), lineWidth: 1.5) } else { Circle().fill(palette.color(item)) }
+                                    }
+                                    .frame(width: 5, height: 5)
                                         .opacity(item.done ? 0.4 : 1)
                                 }
                             }
@@ -234,6 +257,8 @@ struct CalendarView: View {
                             Text("\(Int(day.suffix(2)) ?? 0)")
                                 .font(.headline)
                                 .foregroundStyle(day == today ? palette.onAccent : .primary)
+                                .lineLimit(1).minimumScaleFactor(0.5)
+                                .padding(.horizontal, 3)
                                 .frame(width: 32, height: 32)
                                 .background { if day == today { Circle().fill(palette.accent) } }
                         }
@@ -248,16 +273,17 @@ struct CalendarView: View {
                         ForEach(items) { item in
                             Button { opened = item } label: {
                                 HStack(spacing: 8) {
+                                    if item.phoneEvent != nil { EntryStripe(entry: item).frame(height: 16) }
                                     Text(item.title).font(.footnote.weight(.bold)).lineLimit(1)
                                         .strikethrough(item.done)
                                     Spacer(minLength: 4)
                                     Text(item.allDay ? "All day" : item.start.map(DayKey.timeLabel) ?? "Due")
                                         .font(.caption.weight(.medium)).opacity(0.8)
                                 }
-                                .foregroundStyle(item.tone == .neutral ? Color.ink2 : palette.color(item.tone))
+                                .foregroundStyle(item.tone == .neutral ? Color.ink2 : palette.color(item))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 7)
-                                .background(palette.soft(item.tone), in: .rect(cornerRadius: 10, style: .continuous))
+                                .background(palette.soft(item), in: .rect(cornerRadius: 10, style: .continuous))
                                 .opacity(item.done ? 0.6 : 1)
                             }
                             .buttonStyle(.plain)
@@ -275,6 +301,7 @@ struct CalendarView: View {
     private var agendaSection: some View {
         let items = store.agenda(on: selected)
         let date = DayKey.date(selected) ?? .now
+        let clashes = store.clashes(in: items)
         return Section {
             VStack(alignment: .leading, spacing: 0) {
                 SmallLabel(text: selected == today ? "Today" : DayKey.relativeLabel(selected))
@@ -294,7 +321,7 @@ struct CalendarView: View {
             }
             ForEach(items) { entry in
                 Button { opened = entry } label: {
-                    AgendaRow(entry: entry) { toggle(entry) }
+                    AgendaRow(entry: entry, clash: clashes[entry.id]) { toggle(entry) }
                 }
                 .buttonStyle(.plain)
                 .listRowInsets(EdgeInsets(top: 2, leading: 24, bottom: 2, trailing: 24))
@@ -361,7 +388,7 @@ struct RemoveAction {
             title = exam.isImported ? "Hide" : "Delete"
             icon = exam.isImported ? "eye.slash" : "trash"
             run = { store.remove("exams", id: exam.id, name: exam.title) }
-        case .course:
+        case .course, .phone:
             return nil
         }
     }

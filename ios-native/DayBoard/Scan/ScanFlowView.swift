@@ -11,6 +11,7 @@ struct ScanFlowView: View {
     @Environment(Router.self) private var router
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// Closes the + sheet too, when the person goes to see their schedule.
     var onFinish: () -> Void = {}
     /// During first-run setup there is no board to save to yet: the confirmed items are handed over
@@ -32,18 +33,17 @@ struct ScanFlowView: View {
                 switch model.step {
                 case .choose: chooseStep
                 case .prepare, .reading: prepareStep
+                case .fix: ScanTextStep(model: model, onPhoto: { model.startOver() }, onManual: close)
                 case .review: ScanReviewView(model: model, collect: collect.map { hand in { items in hand(items); close() } })
                 case .done: doneStep
                 }
             }
             .animation(.snappy, value: model.step)
-            .navigationTitle(model.step == .review ? "Review" : "Scan a schedule")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    if model.step != .done {
-                        Button("Close", systemImage: "xmark") { close() }
-                    }
+                    Button("Close", systemImage: "xmark") { close() }
                 }
             }
         }
@@ -66,6 +66,15 @@ struct ScanFlowView: View {
         }
     }
 
+    private var title: String {
+        switch model.step {
+        case .review: "Review"
+        case .fix: model.typing ? "Type it in" : "Check the text"
+        case .done: ""
+        default: "Smart Scan"
+        }
+    }
+
     private func close() {
         model.startOver()
         dismiss()
@@ -73,9 +82,14 @@ struct ScanFlowView: View {
 
     // MARK: Choose
 
+    private static let examples: [(title: String, icon: String, tone: Tone)] = [
+        ("Timetables", "tablecells", .blue), ("Flyers", "megaphone.fill", .amber),
+        ("Emails", "envelope.fill", .teal), ("Messages", "message.fill", .green)
+    ]
+
     private var chooseStep: some View {
         ScrollView {
-            VStack(spacing: 20) {
+            VStack(spacing: 22) {
                 Image(systemName: "doc.viewfinder")
                     .font(.system(size: 44, weight: .semibold))
                     .foregroundStyle(palette.accent)
@@ -83,23 +97,28 @@ struct ScanFlowView: View {
                     .accessibilityHidden(true)
                 VStack(spacing: 8) {
                     Text("Turn a picture into plans").font(.title2.weight(.bold))
-                    Text("Take a photo or choose a screenshot of a work rota or class timetable. DayBoard reads it on your iPhone, and you choose what to add.")
+                    Text("A photo or screenshot of anything with a date: a timetable, flyer, email, message or syllabus.")
                         .font(.subheadline)
                         .foregroundStyle(Color.ink2)
-                        .multilineTextAlignment(.center)
                 }
-                VStack(spacing: 12) {
-                    if VNDocumentCameraViewController.isSupported {
-                        Button { openCamera() } label: {
-                            choiceLabel("Take Photo", detail: "Straightens the page for you", icon: "camera.fill")
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 10) {
+                    ForEach(Self.examples, id: \.title) { example in
+                        HStack(spacing: 10) {
+                            IconTile(systemName: example.icon, tone: example.tone, size: 36)
+                            Text(example.title).font(.subheadline.weight(.semibold))
+                            Spacer(minLength: 0)
                         }
-                        .buttonStyle(PressableStyle())
+                        .padding(10)
+                        .background(Color.surface, in: .rect(cornerRadius: 16, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.line))
                     }
-                    PhotosPicker(selection: $photoItem, matching: .images) {
-                        choiceLabel("Choose from Photos", detail: "A screenshot or a saved picture", icon: "photo.on.rectangle")
-                    }
-                    .buttonStyle(PressableStyle())
                 }
+                .accessibilityElement(children: .combine)
+                Label("Read on this iPhone. Pictures are never uploaded or kept.", systemImage: "lock.fill")
+                    .font(.footnote)
+                    .foregroundStyle(Color.ink2)
                 if cameraBlocked {
                     VStack(spacing: 8) {
                         Label("Camera access is off for DayBoard.", systemImage: "camera.badge.ellipsis")
@@ -111,34 +130,30 @@ struct ScanFlowView: View {
                     }
                 }
                 messageLabel
-                Label("The picture stays on your iPhone. Only the items you choose are saved.", systemImage: "lock.fill")
-                    .font(.footnote)
-                    .foregroundStyle(Color.ink3)
-                    .multilineTextAlignment(.center)
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 24)
         }
-    }
-
-    private func choiceLabel(_ title: String, detail: String, icon: String) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: icon)
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(palette.accent)
-                .frame(width: 44, height: 44)
-                .background(palette.accentSoft, in: .rect(cornerRadius: 12, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body.weight(.semibold)).foregroundStyle(.primary)
-                Text(detail).font(.footnote).foregroundStyle(Color.ink2)
+        .scrollBounceBehavior(.basedOnSize)
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 10) {
+                if VNDocumentCameraViewController.isSupported {
+                    Button { openCamera() } label: { Label("Take a photo", systemImage: "camera.fill") }
+                        .buttonStyle(PrimaryButtonStyle(tint: palette.accent, foreground: palette.onAccent))
+                }
+                PhotosPicker(selection: $photoItem, matching: .images) {
+                    Label("Choose from Photos", systemImage: "photo.on.rectangle").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(SoftButtonStyle())
+                Button("Type it in instead") { Haptics.tap(); model.startTyping() }
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(palette.accent)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(.rect)
             }
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.ink3)
+            .padding(.horizontal, 20)
+            .padding(.top, 10)
+            .background(.background)
         }
-        .padding(14)
-        .background(Color.surface, in: .rect(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.line))
-        .contentShape(.rect)
     }
 
     /// Asks for the camera only now, when the person wants it.
@@ -187,12 +202,12 @@ struct ScanFlowView: View {
                     if cropping { applyCrop() }
                     model.read(store: store)
                 } label: {
-                    Label("Find schedule", systemImage: "text.viewfinder")
+                    Label("Read picture", systemImage: "text.viewfinder")
                 }
                 .buttonStyle(PrimaryButtonStyle(tint: palette.accent, foreground: palette.onAccent))
                 .padding(.horizontal, 20)
                 .padding(.vertical, 10)
-                .background(.bar)
+                .background(.background)
             }
         }
     }
@@ -243,7 +258,7 @@ struct ScanFlowView: View {
     private var readingOverlay: some View {
         VStack(spacing: 14) {
             ProgressView().controlSize(.large)
-            Text("Reading your schedule…").font(.headline)
+            Text("Reading on this iPhone…").font(.headline)
             if model.firstRun {
                 Text("The first scan can take a little longer.")
                     .font(.footnote).foregroundStyle(Color.ink2)
@@ -258,58 +273,189 @@ struct ScanFlowView: View {
 
     // MARK: Done
 
+    /// "3 shifts added", in the words that fit what was added.
     private var doneTitle: String {
-        let added = model.imported.savedCount, updated = model.imported.updated.count
-        let addText = "Added \(added) item\(added == 1 ? "" : "s")"
-        let updateText = "updated \(updated) item\(updated == 1 ? "" : "s")"
-        switch (added, updated) {
-        case (_, 0): return addText + " to your schedule"
-        case (0, _): return "Updated \(updated) item\(updated == 1 ? "" : "s")"
-        default: return "\(addText) and \(updateText)"
+        let count = model.added.count, updated = model.imported.updated.count
+        let kinds = Set(model.added.map { item in
+            switch item.kind {
+            case .classItem: "class"
+            case .assignment: "assignment"
+            case .exam: "exam"
+            case .event: item.group != nil || item.category == "work" ? "shift" : "event"
+            }
+        })
+        let word = kinds.count == 1 ? kinds.first! : "item"
+        func plural(_ n: Int, _ word: String) -> String { "\(n) \(word)\(n == 1 ? "" : word == "class" ? "es" : "s")" }
+        switch (count, updated) {
+        case (_, 0): return plural(count, word) + " added"
+        case (0, _): return plural(updated, "item") + " updated"
+        default: return plural(count, word) + " added, \(updated) updated"
         }
     }
 
+    private func when(_ item: ScheduleItem) -> String {
+        let day = item.kind == .classItem ? item.weekdays.map { Calendar.current.shortWeekdaySymbols[$0] }.joined(separator: " & ")
+            : item.date.flatMap { DayKey.date($0) }?.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) ?? ""
+        return [day, item.allDay ? "All day" : item.start.map { DayKey.timeLabel($0) } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
     private var doneStep: some View {
-        VStack(spacing: 18) {
-            Spacer()
-            Image(systemName: undone ? "arrow.uturn.backward.circle.fill" : "checkmark.circle.fill")
-                .font(.system(size: 64, weight: .semibold))
-                .foregroundStyle(undone ? Color.ink2 : palette.accent)
-                .symbolEffect(.bounce, value: undone)
-            Text(undone ? "Import undone" : doneTitle)
-                .font(.title2.weight(.bold))
-                .multilineTextAlignment(.center)
-            Text(undone ? "The items from this scan were removed and any updates were put back. Nothing else changed."
-                        : auth.userID == nil ? "Saved on this phone." : "Saved to your account, so they show up everywhere you use DayBoard.")
-                .font(.subheadline).foregroundStyle(Color.ink2).multilineTextAlignment(.center)
-            if undoFailed {
-                Label("Some items couldn't be removed. Check your connection and try again.", systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote).foregroundStyle(.orange)
+        ScrollView {
+            VStack(spacing: 18) {
+                Image(systemName: undone ? "arrow.uturn.backward.circle.fill" : "checkmark.circle.fill")
+                    .font(.system(size: 64, weight: .semibold))
+                    .foregroundStyle(undone ? Color.ink2 : palette.accent)
+                    .symbolEffect(.bounce, value: undone)
+                    .padding(.top, 48)
+                    .accessibilityHidden(true)
+                Text(undone ? "Nothing was kept" : doneTitle)
+                    .font(.title2.weight(.bold))
+                Text(undone ? "The items from this scan were removed and any updates were put back. Nothing else changed."
+                            : auth.userID == nil ? "Saved on this phone." : "Saved to your account, so they show up everywhere you use DayBoard.")
+                    .font(.subheadline).foregroundStyle(Color.ink2)
+                if !undone, !model.added.isEmpty {
+                    DBCard {
+                        VStack(alignment: .leading, spacing: 12) {
+                            ForEach(model.added.prefix(5)) { item in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.title).font(.body.weight(.semibold)).lineLimit(2)
+                                    Text(when(item)).font(.footnote).foregroundStyle(Color.ink2)
+                                }
+                                .accessibilityElement(children: .combine)
+                            }
+                            if model.added.count > 5 { Text("And \(model.added.count - 5) more").font(.footnote).foregroundStyle(Color.ink2) }
+                        }
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.top, 4)
+                }
+                if undoFailed {
+                    Label("Some items couldn't be removed. Check your connection and try again.", systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote).foregroundStyle(.orange)
+                }
             }
-            Spacer()
+            .multilineTextAlignment(.center)
+            .padding(24)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .safeAreaInset(edge: .bottom) {
             VStack(spacing: 10) {
                 if !undone {
                     Button {
                         router.showAdd = false
+                        router.calendarDay = model.added.compactMap(\.date).min()
                         router.tab = .calendar
                         dismiss()
                         onFinish()
-                    } label: { Text("View schedule") }
+                    } label: { Text("See in calendar") }
                     .buttonStyle(PrimaryButtonStyle(tint: palette.accent, foreground: palette.onAccent))
-                    Button {
-                        Task {
-                            let ok = await model.undoImport(store: store)
-                            undoFailed = !ok
-                            if ok { undone = true; Haptics.success() } else { Haptics.warning() }
-                        }
-                    } label: { Label("Undo import", systemImage: "arrow.uturn.backward").frame(maxWidth: .infinity) }
-                    .buttonStyle(SoftButtonStyle())
                 }
-                Button { dismiss() } label: { Text("Done").frame(maxWidth: .infinity) }
+                ButtonPair {
+                    Button {
+                        undone = false
+                        undoFailed = false
+                        model.scanAnother()
+                    } label: { Text("Scan another").frame(maxWidth: .infinity) }
                     .buttonStyle(SoftButtonStyle())
+                    if !undone {
+                        Button {
+                            Task {
+                                let ok = await model.undoImport(store: store)
+                                undoFailed = !ok
+                                if ok { withAnimation(.snappy) { undone = true }; Haptics.success() } else { Haptics.warning() }
+                            }
+                        } label: { Label("Undo", systemImage: "arrow.uturn.backward").frame(maxWidth: .infinity) }
+                        .buttonStyle(SoftButtonStyle())
+                    }
+                }
             }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
         }
-        .padding(24)
+    }
+}
+
+/// Two buttons side by side, or one above the other when the text is very large.
+private struct ButtonPair<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        layout { content }
+    }
+}
+
+// MARK: - Typing or correcting the text
+
+/// When no dates were found: the text from the picture, to correct and read again. Also used to type or
+/// paste something instead of scanning it.
+private struct ScanTextStep: View {
+    @Environment(DataStore.self) private var store
+    @Environment(\.palette) private var palette
+    @Bindable var model: ScanModel
+    let onPhoto: () -> Void
+    let onManual: () -> Void
+    @FocusState private var focused: Bool
+
+    private var empty: Bool { model.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(model.typing ? "Type or paste it" : "No dates found").font(.title2.weight(.bold)).accessibilityAddTraits(.isHeader)
+                    Text(model.typing ? "An email, a message or a list. DayBoard finds the dates and times on this iPhone."
+                         : empty ? "No text could be read in this picture. Type what it says, or take another photo."
+                                 : "Here's the text from your picture. Fix anything that's wrong and try again.")
+                        .font(.subheadline).foregroundStyle(Color.ink2)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                TextEditor(text: $model.text)
+                    .focused($focused)
+                    .font(.body)
+                    .scrollContentBackground(.hidden)
+                    .frame(minHeight: 180, maxHeight: 300)
+                    .padding(10)
+                    .background(Color.surface, in: .rect(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(focused ? palette.accent : Color.line))
+                    .overlay(alignment: .topLeading) {
+                        if model.text.isEmpty {
+                            Text("Team dinner Friday 7 PM at Rossi's\nBiology exam Jan 14, 9 AM").foregroundStyle(Color.ink3)
+                                .padding(.horizontal, 15).padding(.vertical, 18).allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
+                    .accessibilityLabel("Text to read")
+                if let message = model.message {
+                    Label(message, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.orange)
+                }
+                if !model.typing {
+                    Label("For a clearer photo, fill the frame, avoid glare, and keep the page flat.", systemImage: "lightbulb")
+                        .font(.footnote).foregroundStyle(Color.ink2)
+                }
+            }
+            .padding(20)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 10) {
+                Button(model.typing ? "Find dates" : "Read again") { focused = false; model.readText(store: store) }
+                    .buttonStyle(PrimaryButtonStyle(tint: empty ? Color.ink3 : palette.accent, foreground: palette.onAccent))
+                    .disabled(empty)
+                ButtonPair {
+                    Button { onPhoto() } label: { Text(model.typing ? "Use a picture" : "Take another photo").frame(maxWidth: .infinity) }
+                        .buttonStyle(SoftButtonStyle())
+                    Button { onManual() } label: { Text("Enter it by hand").frame(maxWidth: .infinity) }
+                        .buttonStyle(SoftButtonStyle())
+                }
+                .lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+            .background(.background)
+        }
+        .onAppear { if model.typing { focused = true } }
     }
 }
 

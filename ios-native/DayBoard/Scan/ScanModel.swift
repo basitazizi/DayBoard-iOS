@@ -6,7 +6,7 @@ import Observation
 /// recognised text live only in this object: they are dropped when the scan ends or the sheet closes.
 @Observable
 final class ScanModel {
-    enum Step: Equatable { case choose, prepare, reading, review, done }
+    enum Step: Equatable { case choose, prepare, reading, fix, review, done }
 
     /// What pressing the bottom button does with one item.
     enum Decision: Equatable { case add, update, skip }
@@ -28,6 +28,16 @@ final class ScanModel {
     /// Everything this scan has saved or changed so far (over retries), for Undo import.
     private(set) var imported = DataStore.ScanImport()
     private(set) var attempts = 0
+
+    /// What was read, for the person to correct when no dates were found, or what they typed instead.
+    var text = ""
+    /// The text screen was opened to type, not to correct a picture.
+    private(set) var typing = false
+    /// Items that only showed a weekday, and the Monday of the week the person said they're for.
+    private(set) var weekItems: Set<UUID> = []
+    private(set) var chosenWeek: String?
+    /// What this scan added, for the last screen.
+    private(set) var added: [ScheduleItem] = []
 
     @ObservationIgnored private var work: Task<Void, Never>?
     private static var scansThisLaunch = 0
@@ -73,7 +83,46 @@ final class ScanModel {
         groups = []
         chosenGroup = nil
         message = nil
+        text = ""
+        typing = false
+        weekItems = []
+        chosenWeek = nil
         step = .choose
+    }
+
+    /// Another scan after a finished one. What the last one added stays added.
+    func scanAnother() {
+        startOver()
+        imported = DataStore.ScanImport()
+        attempts = 0
+        added = []
+    }
+
+    // MARK: Typing or correcting the text
+
+    func startTyping() {
+        text = ""
+        typing = true
+        message = nil
+        step = .fix
+    }
+
+    /// Looks for dates in the text on screen. It's read here on the phone, like a picture's.
+    func readText(store: DataStore) {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard text.count <= ScanLimits.maxCharacters else {
+            message = "That's too much text at once. Keep just the part with the dates."
+            Haptics.warning()
+            return
+        }
+        let result = ScheduleParser(today: .now).parse(ScanDocument(typed: text))
+        guard !result.items.isEmpty else {
+            message = "Still no dates found. Write each thing on its own line, like \u{201C}Biology exam Jan 14, 9 AM\u{201D}."
+            Haptics.warning()
+            return
+        }
+        message = nil
+        show(result, store: store)
     }
 
     // MARK: Reading
@@ -93,6 +142,13 @@ final class ScanModel {
                 }.value
                 try Task.checkCancellation()
                 let result = ScheduleParser(today: .now).parse(doc)
+                guard !result.items.isEmpty else {
+                    text = doc.plainText
+                    typing = false
+                    step = .fix
+                    Haptics.warning()
+                    return
+                }
                 show(result, store: store)
             } catch is CancellationError {
                 step = .prepare
@@ -113,15 +169,12 @@ final class ScanModel {
     }
 
     private func show(_ result: ScheduleParser.Result, store: DataStore) {
-        guard !result.items.isEmpty else {
-            message = "No schedule information was found. Please try a clearer picture of a schedule, timetable, or appointment."
-            step = .prepare
-            return
-        }
         layout = result.layout
         items = result.items
         groups = result.groups
         chosenGroup = nil
+        weekItems = Set(items.filter { $0.doubts.contains(.guessedWeek) }.map(\.id))
+        chosenWeek = nil
         recheck(store: store, resetting: Set(items.map(\.id)))
         Haptics.success()
         step = .review
@@ -193,11 +246,17 @@ final class ScanModel {
         set(decision(item) == .add ? .skip : .add, for: item)
     }
 
-    /// Ticks every complete new item (not updates, look-alikes or items that still need a look).
+    /// What Select all ticks: items that can be added and whose day and time are certain (not updates or look-alikes).
+    var selectable: [ScheduleItem] {
+        visibleItems.filter { canAdd($0) && $0.isSureOfTime && [.newItem, .needsReview].contains(review($0).group) }
+    }
+
     func selectAllValid() {
-        for item in items(in: .newItem) where canAdd(item) { decisions[item.id] = .add }
+        for item in selectable { decisions[item.id] = .add }
         Haptics.select()
     }
+
+    var allSelected: Bool { !selectable.isEmpty && selectable.allSatisfy { decision($0) == .add } }
 
     func deselectAll() {
         for item in visibleItems { decisions[item.id] = .skip }
@@ -216,10 +275,32 @@ final class ScanModel {
         var edited = item
         edited.doubts = []
         items[index] = edited
+        // They set the date themselves, so picking a week no longer moves it.
+        weekItems.remove(edited.id)
         rememberCourse(for: edited, store: store)
         recheck(store: store, resetting: [])
         // Editing counts as checking it: tick it if it can be added and isn't already on the board.
         if canAdd(edited), review(edited).group != .alreadyAdded, review(edited).group != .possibleUpdate { decisions[edited.id] = .add }
+    }
+
+    /// A quick answer to one question on a card. Anything else that's unsure about it still needs a look.
+    func answer(_ item: ScheduleItem, store: DataStore) {
+        guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
+        items[index] = item
+        recheck(store: store, resetting: [])
+        if review(item).group == .newItem, canAdd(item), conflicts[item.id] == nil { decisions[item.id] = .add }
+        Haptics.select()
+    }
+
+    /// Items on screen that only showed a weekday.
+    var needsWeek: Bool { visibleItems.contains { weekItems.contains($0.id) } }
+
+    /// Puts everything that only showed a weekday into the week the person picked.
+    func choose(week monday: String, store: DataStore) {
+        chosenWeek = monday
+        for index in items.indices where weekItems.contains(items[index].id) { items[index] = items[index].moved(toWeekOf: monday) }
+        recheck(store: store, resetting: weekItems)
+        Haptics.select()
     }
 
     /// The person picked the course ("" for none). The name on the page is remembered for next time.
@@ -271,6 +352,7 @@ final class ScanModel {
         imported.updated += result.updated
         let doneIDs = Set(result.saved.values.flatMap { $0 })
         let updatedItems = Set(updates.map(\.0.id)).subtracting(result.failed)
+        added += adds.map(\.0).filter { doneIDs.contains($0.id.uuidString.lowercased()) }
         items.removeAll { doneIDs.contains($0.id.uuidString.lowercased()) || updatedItems.contains($0.id) }
         if result.failed.isEmpty {
             Haptics.success()

@@ -42,7 +42,7 @@ struct NotesView: View {
                     }
                 }
                 if store.notes.isEmpty {
-                    EmptyCard(icon: "doc.text", title: "No notes yet", message: "Lecture notes, ideas, lists. The assistant can summarise them or quiz you.", action: ("New note", { newNote() }))
+                    EmptyCard(icon: "doc.text", title: "No notes yet", message: "Lecture notes, ideas, lists. Lines that look like to-dos can become tasks.", action: ("New note", { newNote() }))
                 } else if shown.isEmpty {
                     Text("No notes match \u{201C}\(query)\u{201D}.").foregroundStyle(Color.ink2).frame(maxWidth: .infinity).padding(.top, 40)
                 } else {
@@ -110,7 +110,6 @@ struct NotesView: View {
 /// Edits one note. Saves 0.7 s after you stop typing, like the web.
 struct NoteEditor: View {
     @Environment(DataStore.self) private var store
-    @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
     @Environment(\.palette) private var palette
     let noteID: String
@@ -173,8 +172,6 @@ struct NoteEditor: View {
             }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
-                    Button("Summarize", systemImage: "text.badge.star") { ask("Summarize my note \u{201C}\(title)\u{201D} in a few bullet points.") }
-                    Button("Quiz me", systemImage: "questionmark.bubble") { ask("Quiz me on my note \u{201C}\(title)\u{201D}. Ask one question at a time.") }
                     Button("Turn into tasks (\(todoLines.count))", systemImage: "checklist") { makeTasks() }
                         .disabled(todoLines.isEmpty || makingTasks)
                     ShareLink(item: "\(title)\n\n\(content)")
@@ -211,13 +208,6 @@ struct NoteEditor: View {
     private func flush() {
         guard loaded, let note, note.title != title || (note.content ?? "") != content else { return }
         store.update("notes", id: noteID, ["title": .string(title), "content": .string(content), "updated_at": .string(Date.now.ISO8601Format())])
-    }
-
-    private func ask(_ question: String) {
-        flush()
-        router.assistantQuestion = question
-        router.assistantIncludesNotes = true
-        router.morePath = [.assistant]
     }
 
     private func makeTasks() {

@@ -41,7 +41,7 @@ extension DataStore {
                     if case let .task(task) = entry.source {
                         movable.append(.init(id: task.id, title: task.title, minutes: work))
                     }
-                } else if !entry.allDay, let start = entry.start, let end = entry.end, end > start {
+                } else if !entry.allDay, isBusy(entry), let start = entry.start, let end = entry.end, end > start {
                     minutes += end - start
                 }
             }
@@ -286,7 +286,7 @@ private struct WeekRow: View {
 
     private var row: some View {
         HStack(spacing: 10) {
-            Stripe(tone: entry.done ? .neutral : entry.tone).frame(height: 30)
+            EntryStripe(entry: entry, faded: entry.done).frame(height: 30)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(entry.title)
@@ -301,6 +301,7 @@ private struct WeekRow: View {
                             .foregroundStyle(palette.color(.rose))
                     }
                     if entry.imported { CanvasBadge() }
+                    if entry.phoneEvent != nil { PhoneBadge() }
                 }
                 Text(subtitle).font(.footnote).foregroundStyle(Color.ink2).lineLimit(1)
             }
@@ -320,7 +321,7 @@ private struct WeekRow: View {
         .padding(.leading, 10)
         .padding(.trailing, entry.canComplete ? 0 : 12)
         .frame(minHeight: 50)
-        .background(entry.done ? Color.clear : palette.color(entry.tone).opacity(0.07))
+        .background(entry.done ? Color.clear : palette.color(entry).opacity(0.07))
         .contentShape(.rect)
     }
 

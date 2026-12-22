@@ -17,6 +17,8 @@ struct SetupAnswers: Codable, Equatable {
     var accent = "mono"
     var backdrop = "plain"
     var font = "modern"
+    /// What to remind about (`ReminderPlan.Group`), or nil when they chose "Not now".
+    var reminders: Set<String>?
 
     private static let key = "pendingSetup"
 
@@ -62,6 +64,7 @@ extension SetupAnswers {
         accent = try box.decodeIfPresent(String.self, forKey: .accent) ?? accent
         backdrop = try box.decodeIfPresent(String.self, forKey: .backdrop) ?? backdrop
         font = try box.decodeIfPresent(String.self, forKey: .font) ?? font
+        reminders = try box.decodeIfPresent(Set<String>.self, forKey: .reminders)
     }
 
     /// Everything added so far, whatever kind it is.

@@ -30,7 +30,8 @@ final class DataStore {
     private(set) var prefs: Row = [:]
     private(set) var profile: Row = [:]
     /// Settings are only written back once they were read, so a failed load can't wipe them.
-    private var settingsReadable = false
+    /// False until this account's settings have loaded.
+    private(set) var settingsReadable = false
 
     /// A removal that can still be undone.
     struct PendingRemoval: Identifiable, Equatable {
@@ -60,7 +61,7 @@ final class DataStore {
     // MARK: Loading
 
     func load(userID: UUID?) async {
-        if userID != self.userID { phase = .idle; raw = [:] }
+        if userID != self.userID { phase = .idle; raw = [:]; settingsReadable = false }
         self.userID = userID
         if phase != .ready { phase = .loading }
         do {
@@ -84,6 +85,7 @@ final class DataStore {
         await loadSettings()
         await loadFocus()
         await Reminders.reschedule(self)
+        await Reminders.askIfNeeded(self)
     }
 
     private func loadSettings() async {
@@ -129,6 +131,8 @@ final class DataStore {
         case "notes": notes = Self.decode(rows)
         default: break
         }
+        // Anything finished, moved, added or removed changes which reminders should be waiting.
+        if phase == .ready, ["tasks", "events", "courses", "assignments", "exams"].contains(table) { Reminders.refreshSoon(self) }
     }
 
     private static func decode<T: Decodable>(_ rows: [Row]) -> [T] {
@@ -426,7 +430,8 @@ final class DataStore {
     /// which the web and Android apps don't read and keep unchanged when they save. The web's
     /// own top-level `accent`, `font`, `widgets` and so on are never read here, so an account
     /// used on the web or Android first still opens in the native iPhone design.
-    static let iPhoneOnlyKeys: Set<String> = ["accent", "customAccent", "textSize", "font", "density", "backdrop", "widgets"]
+    static let iPhoneOnlyKeys: Set<String> = ["accent", "customAccent", "textSize", "font", "density", "backdrop", "widgets",
+                                            "remindClasses", "remindExams", "remindTasks", "morningPlan"]
 
     /// The iPhone's own settings (`prefs.ios`); empty until the person changes something here.
     private var iPhonePrefs: Row { prefs["ios"]?.objectValue ?? [:] }
@@ -448,6 +453,29 @@ final class DataStore {
     // MARK: Settings shared with the web and Android
 
     var reminders: Bool { prefs["reminders"]?.boolValue ?? false }
+    /// Which kinds this iPhone reminds about. The main switch is shared with the web and Android; the kinds aren't.
+    var reminderGroups: Set<ReminderPlan.Group> {
+        guard reminders else { return [] }
+        return Set(ReminderPlan.Group.allCases.filter { iPhonePrefs[Self.reminderKey($0)]?.boolValue ?? true })
+    }
+    var morningPlan: Bool { iPhonePrefs["morningPlan"]?.boolValue ?? false }
+
+    func setReminderGroups(_ groups: Set<ReminderPlan.Group>) {
+        var patch: Row = ["reminders": .bool(!groups.isEmpty)]
+        // With none left the main switch goes off, and the kinds start fresh next time.
+        for group in ReminderPlan.Group.allCases { patch[Self.reminderKey(group)] = .bool(groups.isEmpty || groups.contains(group)) }
+        setPrefs(patch)
+        Reminders.refreshSoon(self)
+    }
+
+    private static func reminderKey(_ group: ReminderPlan.Group) -> String {
+        switch group {
+        case .classes: "remindClasses"
+        case .exams: "remindExams"
+        case .tasks: "remindTasks"
+        }
+    }
+
     var reminderLead: Int { [5, 10, 15, 30].contains(prefs["reminderLead"]?.intValue ?? 0) ? prefs["reminderLead"]!.intValue! : 10 }
     var autoPlanStudy: Bool { prefs["autoPlanStudy"]?.boolValue ?? true }
     var confirmBeforeAdding: Bool { prefs["confirmBeforeAdding"]?.boolValue ?? true }

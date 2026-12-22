@@ -137,6 +137,10 @@ struct Palette: Equatable {
         }
     }
 
+    /// An iPhone calendar event keeps the colour it has in Apple Calendar.
+    func color(_ entry: AgendaEntry) -> Color { entry.phoneEvent.map { .dynamic($0.color, $0.color) } ?? color(entry.tone) }
+    func soft(_ entry: AgendaEntry) -> Color { entry.phoneEvent == nil ? soft(entry.tone) : color(entry).opacity(0.14) }
+
     /// Text on a solid tone.
     func on(_ tone: Tone) -> Color { tone == .accent ? onAccent : .white }
 
@@ -249,6 +253,47 @@ struct IconTile: View {
             .foregroundStyle(solid ? palette.on(tone) : (tone == .neutral ? Color.ink2 : palette.color(tone)))
             .frame(width: size, height: size)
             .background(solid ? palette.color(tone) : palette.soft(tone), in: .rect(cornerRadius: size * 0.3, style: .continuous))
+    }
+}
+
+/// The bar beside an entry: solid for DayBoard's own things, dashed for iPhone calendar events.
+struct EntryStripe: View {
+    @Environment(\.palette) private var palette
+    let entry: AgendaEntry
+    var faded = false
+
+    var body: some View {
+        if entry.phoneEvent != nil {
+            VStack(spacing: 3) {
+                ForEach(0..<4, id: \.self) { _ in Capsule().fill(palette.color(entry).opacity(faded ? 0.45 : 1)) }
+            }
+            .frame(width: 4)
+        } else {
+            Stripe(tone: faded ? .neutral : entry.tone)
+        }
+    }
+}
+
+/// Marks things that came from a calendar on this iPhone.
+struct PhoneBadge: View {
+    var body: some View {
+        Image(systemName: "calendar")
+            .font(.caption.weight(.semibold)).foregroundStyle(Color.ink2)
+            .accessibilityLabel("From your iPhone calendar")
+    }
+}
+
+/// "Overlaps Study group by 30 min".
+struct ClashLabel: View {
+    @Environment(\.palette) private var palette
+    let text: String
+    var body: some View {
+        // Not a Label: a List would give its icon a wide column of its own.
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Image(systemName: "exclamationmark.triangle.fill").accessibilityHidden(true)
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.caption.weight(.semibold)).foregroundStyle(palette.color(.amber))
     }
 }
 

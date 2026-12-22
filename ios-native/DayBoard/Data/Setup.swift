@@ -18,6 +18,8 @@ extension DataStore {
         setWidgets(slots)
         setPrefs(["accent": .string(setup.accent), "backdrop": .string(setup.backdrop), "font": .string(setup.font)])
 
+        if let kinds = setup.reminders { setReminderGroups(Set(kinds.compactMap(ReminderPlan.Group.init))) }
+
         var missed = 0
         let knownCodes = Set(courses.map { $0.code.lowercased() }.filter { !$0.isEmpty })
         for course in setup.courses where !knownCodes.contains(course.code.trimmingCharacters(in: .whitespaces).lowercased()) {

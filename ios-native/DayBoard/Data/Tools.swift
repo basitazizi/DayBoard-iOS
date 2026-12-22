@@ -2,7 +2,7 @@ import Foundation
 import Supabase
 
 // Data helpers for the tools in More: habits (lib/streaks.ts), notes, focus history
-// (lib/focus-history.ts), the assistant (lib/assistant-client.ts) and Canvas (api/canvas).
+// (lib/focus-history.ts), and Canvas (api/canvas).
 
 // MARK: - Habits
 
@@ -156,7 +156,7 @@ enum FocusHistory {
     }
 }
 
-// MARK: - Website API (assistant, Canvas)
+// MARK: - Website API (Canvas)
 
 enum WebAPI {
     enum Failure: LocalizedError {
@@ -179,145 +179,5 @@ enum WebAPI {
             throw Failure.message(json["error"] as? String ?? "Something went wrong (\(status)). Try again in a moment.")
         }
         return json
-    }
-}
-
-/// One thing the assistant offers to add (web DraftItem).
-struct AssistantDraft: Identifiable, Hashable {
-    let id = UUID()
-    var kind: String
-    var title: String
-    var date: String?
-    var time: String?
-    var endTime: String?
-    var minutes: Int?
-    var priority: String?
-    var notes: String?
-    var location: String?
-    var courseID: String?
-    var days: String?
-}
-
-/// One change to something that exists (reschedule / complete / delete).
-struct AssistantChange: Identifiable, Hashable {
-    let id = UUID()
-    var action: String
-    var target: String
-    var targetID: String
-    var title: String
-    var date: String?
-    var time: String?
-}
-
-extension DataStore {
-    /// What the assistant gets to see, the same fields the web sends (buildAssistantContext).
-    func assistantContext(name: String, includeNotes: Bool, focus: [FocusRecord]) -> String {
-        let now = Date.now
-        let today = DayKey.today
-        let work = workItems(now: now).filter { !$0.done }.prefix(40)
-        let horizon = DayKey.adding(21, to: today)
-        let time = DateFormatter()
-        time.dateFormat = "HH:mm"
-        let weekday = DateFormatter()
-        weekday.dateFormat = "EEEE"
-        let ctx: [String: Any] = [
-            "today": today,
-            "display_name": name,
-            "weekday": weekday.string(from: now),
-            "local_time": time.string(from: now),
-            "timezone": TimeZone.current.identifier,
-            "classes": courses.map { ["id": $0.id, "code": $0.code, "name": $0.name, "days": $0.days ?? ""] },
-            "open_work": work.map { item -> [String: Any] in
-                var row: [String: Any] = ["id": item.id, "target": item.isTask ? "task" : "assignment", "title": item.title,
-                                          "estimated_minutes": item.estimatedMinutes, "progress_percent": Int(item.progress * 100),
-                                          "steps": item.steps.map { ["title": $0.title, "done": $0.done] }]
-                row["due_date"] = item.dueDate ?? NSNull()
-                row["due_time"] = item.dueTime ?? NSNull()
-                row["class"] = item.courseLabel.isEmpty ? NSNull() : item.courseLabel
-                return row
-            },
-            "events": events.filter { ($0.eventDate >= today && $0.eventDate <= horizon) || $0.repeats }.prefix(60).map {
-                ["id": $0.id, "target": "event", "title": $0.title, "date": $0.eventDate, "start": $0.startTime ?? "", "end": $0.endTime ?? "",
-                 "repeat": $0.repeatType ?? "never", "category": $0.category ?? ""]
-            },
-            "exams": exams.filter { $0.examDate >= today }.map {
-                ["id": $0.id, "target": "exam", "title": $0.title, "date": $0.examDate, "time": $0.examTime ?? "", "class": course($0.courseId)?.name ?? ""]
-            },
-            "schedule_next_8_days": (0..<8).map { offset -> [String: Any] in
-                let day = DayKey.adding(offset, to: today)
-                return ["date": day, "items": agenda(on: day).map { entry in
-                    "\((entry.start ?? entry.due).map { TodayWidget.time($0) } ?? "") \(entry.title)"
-                }]
-            },
-            "habits": habits.map { ["name": $0.name, "done_today": isHabitDone($0), "streak_days": streak($0)] },
-            "focus_history": focus.prefix(60).map { ["date": DayKey.key($0.startedAt), "minutes": $0.focusedSeconds / 60, "task_id": $0.taskID ?? ""] },
-            "notes": includeNotes ? notes.map { ["id": $0.id, "title": $0.title, "category": $0.category ?? "Quick", "content": $0.content ?? ""] } : []
-        ]
-        let data = (try? JSONSerialization.data(withJSONObject: ctx)) ?? Data()
-        return String(data: data, encoding: .utf8) ?? "{}"
-    }
-
-    /// Adds a draft the person approved, with the same fields the web writes.
-    func add(_ draft: AssistantDraft) async throws {
-        switch draft.kind {
-        case "event", "class":
-            let startMin = DayKey.minutes(draft.time) ?? 9 * 60
-            let endMin = DayKey.minutes(draft.endTime) ?? startMin + (draft.minutes ?? 60)
-            try await insert("events", [
-                "title": .string(draft.title), "event_date": .string(draft.date ?? DayKey.today),
-                "start_time": .string(TodayWidget.time(startMin)), "end_time": .string(TodayWidget.time(min(endMin, 23 * 60 + 59))),
-                "all_day": .bool(false), "category": .string(draft.kind == "class" ? "school" : "personal"),
-                "location": draft.location.map { .string($0) } ?? .null, "repeat_type": .string("never"),
-                "auto_planned": .bool(false), "priority": .string("medium"), "status": .string("upcoming")
-            ])
-        case "assignment":
-            try await insert("assignments", [
-                "title": .string(draft.title), "course_id": draft.courseID.map { .string($0) } ?? .null,
-                "assignment_type": .string("homework"), "due_date": .string(draft.date ?? DayKey.adding(7, to: DayKey.today)),
-                "due_time": draft.time.map { .string($0) } ?? .null, "status": .string("not_started"),
-                "estimated_minutes": .integer(draft.minutes ?? 60)
-            ])
-        case "exam":
-            try await insert("exams", [
-                "title": .string(draft.title), "course_id": draft.courseID.map { .string($0) } ?? .null,
-                "exam_date": .string(draft.date ?? DayKey.adding(7, to: DayKey.today)),
-                "exam_time": draft.time.map { .string($0) } ?? .null, "plan_study": .bool(true)
-            ])
-        case "habit":
-            try await insert("habits", NewItem.habit(name: draft.title, icon: "target", days: Set(0...6)).row)
-        case "note":
-            try await insert("notes", ["title": .string(draft.title), "content": .string(draft.notes ?? ""), "pinned": .bool(false), "category": .string("Quick")])
-        default:
-            try await insert("tasks", [
-                "title": .string(draft.title), "description": .string(draft.notes ?? ""),
-                "due_date": draft.date.map { .string($0) } ?? .null, "due_time": draft.time.map { .string($0) } ?? .null,
-                "priority": .string(draft.priority ?? "medium"), "status": .string("not_started"),
-                "estimated_minutes": .integer(draft.minutes ?? 30), "category": .string("Quick"),
-                "auto_rollover": .bool(false), "steps": .array([])
-            ])
-        }
-    }
-
-    func apply(_ change: AssistantChange) {
-        let table = switch change.target {
-        case "assignment": "assignments"
-        case "event": "events"
-        case "exam": "exams"
-        default: "tasks"
-        }
-        switch change.action {
-        case "complete":
-            if table == "tasks", let task = tasks.first(where: { $0.id == change.targetID }) { if !task.isDone { toggleTask(task) } }
-            else if table == "assignments", let item = assignments.first(where: { $0.id == change.targetID }) { setAssignmentDone(item, true) }
-        case "delete":
-            remove(table, id: change.targetID, name: change.title)
-        default:
-            var patch: Backend.Row = [:]
-            let dateKey = table == "events" ? "event_date" : table == "exams" ? "exam_date" : "due_date"
-            let timeKey = table == "events" ? "start_time" : table == "exams" ? "exam_time" : "due_time"
-            if let date = change.date { patch[dateKey] = .string(date) }
-            if let time = change.time { patch[timeKey] = .string(time) }
-            if !patch.isEmpty { update(table, id: change.targetID, patch) }
-        }
     }
 }

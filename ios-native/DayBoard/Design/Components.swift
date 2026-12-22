@@ -31,8 +31,10 @@ struct Card<Content: View>: View {
 /// checkbox for things that can be finished.
 struct AgendaRow: View {
     @Environment(\.palette) private var palette
+    @Environment(\.dynamicTypeSize) private var typeSize
     let entry: AgendaEntry
     var showsTime = true
+    var clash: String?
     var onToggle: (() -> Void)?
 
     private var timeText: String {
@@ -58,21 +60,23 @@ struct AgendaRow: View {
                         Text("due").font(.caption2.weight(.medium)).foregroundStyle(Color.ink3)
                     }
                 }
-                .frame(width: 66, alignment: .leading)
+                .timeWidth(66)
             }
-            Stripe(tone: entry.tone).frame(height: 38)
+            EntryStripe(entry: entry).frame(height: 38)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(entry.title)
                         .font(.body.weight(.semibold))
                         .strikethrough(entry.done, color: .secondary)
                         .foregroundStyle(entry.done ? Color.ink3 : .primary)
-                        .lineLimit(1)
+                        .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                     if entry.imported { CanvasBadge() }
+                    if entry.phoneEvent != nil { PhoneBadge() }
                 }
                 if !subtitle.isEmpty {
-                    Text(subtitle).font(.footnote).foregroundStyle(Color.ink2).lineLimit(1)
+                    Text(subtitle).font(.footnote).foregroundStyle(Color.ink2).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                 }
+                if let clash { ClashLabel(text: clash) }
             }
             Spacer(minLength: 4)
             if entry.planned {
@@ -240,4 +244,19 @@ struct ProfileAvatar: View {
         .overlay { if ring { Circle().strokeBorder(Color.surface, lineWidth: size * 0.05) } }
         .accessibilityLabel("Profile picture")
     }
+}
+
+/// A fixed column for a time like "11:30 PM". It widens with the text size, up to half as wide again, then the text shrinks to fit.
+private struct TimeColumn: ViewModifier {
+    @ScaledMetric(relativeTo: .caption) private var scale: CGFloat = 1
+    let width: CGFloat
+
+    func body(content: Content) -> some View {
+        content.lineLimit(1).minimumScaleFactor(0.6)
+            .frame(width: width * min(max(scale, 1), 1.5), alignment: .leading)
+    }
+}
+
+extension View {
+    func timeWidth(_ width: CGFloat) -> some View { modifier(TimeColumn(width: width)) }
 }

@@ -9,7 +9,7 @@ struct OnboardingView: View {
     var onFinish: () -> Void
 
     enum Step: Int, Comparable {
-        case welcome, about, things, board, look, ready
+        case welcome, about, things, board, look, calendar, remind, ready
         static func < (a: Step, b: Step) -> Bool { a.rawValue < b.rawValue }
     }
 
@@ -29,7 +29,7 @@ struct OnboardingView: View {
     @State private var demo = Demo()
     @State private var assembled = false
 
-    private let steps: [Step] = [.about, .things, .board, .look]
+    private let steps: [Step] = [.about, .things, .board, .look, .calendar, .remind]
     private let spring = Animation.spring(response: 0.5, dampingFraction: 0.86)
 
     /// Where the sample day on the welcome screen has got to.
@@ -106,6 +106,9 @@ struct OnboardingView: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 12)
                 .transition(reduceMotion ? .opacity : .scale(scale: 0.35, anchor: .top).combined(with: .opacity))
+        // These two show their own picture of what they add.
+        case .calendar, .remind:
+            EmptyView()
         default:
             LivingD(beads: beads, squares: squares, joined: step == .welcome ? demo.joined : step == .ready && assembled,
                     width: dWidth(height))
@@ -223,12 +226,16 @@ struct OnboardingView: View {
         case .board:
             SetupPage(button: "Continue", action: next) { BoardStep(answers: $answers) }
         case .look:
-            SetupPage(button: "Build my board", action: next) {
+            SetupPage(button: "Continue", action: next) {
                 VStack(alignment: .leading, spacing: 18) {
                     SetupHeading(title: "Make it yours")
                     LookStep(answers: $answers, appearance: $appearance)
                 }
             }
+        case .calendar:
+            CalendarStep(onNext: next)
+        case .remind:
+            RemindStep(kinds: $answers.reminders, onNext: next)
         case .ready:
             Color.clear.accessibilityElement().accessibilityLabel("Building your board")
         }

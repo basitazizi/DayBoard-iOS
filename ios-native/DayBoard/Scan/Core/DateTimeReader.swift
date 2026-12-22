@@ -12,6 +12,10 @@ nonisolated struct DateTimeReader {
     /// A month and year the page mentions ("Week of 14 December 2026"), used for headers like `Mon 14`.
     var contextMonth: Int?
     var contextYear: Int?
+    /// The only year on the page ("Spring 2027"), when no month comes with it.
+    var pageYear: Int?
+    /// Any day of the week the page says it covers ("Week of December 14").
+    var weekOf: String?
 
     private static let calendar: Calendar = {
         var c = Calendar(identifier: .gregorian)
@@ -63,7 +67,7 @@ nonisolated struct DateTimeReader {
         // A lone number is only a time when it looks like one ("8:00", "8am", "14:00"), not "12" or "204".
         guard c.meridiem != nil || text.contains(":") || text.contains(".") else { return nil }
         if c.meridiem != nil || c.hour > 12 || c.hour == 0 || c.padded || prefers24h { return (Self.minutes(c, meridiem: c.meridiem), false) }
-        return (Self.minutes(c, meridiem: nil), true)
+        return (Self.likely(c), true)
     }
 
     private static let inlineRegex = try! NSRegularExpression(pattern: #"(?<![\d:/.])"# + timePattern + #"(?![\d/])"#, options: [.caseInsensitive])
@@ -83,9 +87,21 @@ nonisolated struct DateTimeReader {
             // "at 9a" is a time, but a lone "a" after a number in a sentence ("12 a week") is not.
             if c.meridiem != nil, !piece.contains(":"), !piece.lowercased().contains("m") { continue }
             if c.meridiem != nil || c.hour > 12 || c.hour == 0 || c.padded || prefers24h { return (Self.minutes(c, meridiem: c.meridiem), false, r) }
-            return (Self.minutes(c, meridiem: nil), true, r)
+            return (Self.likely(c), true, r)
+        }
+        if let m = Self.atHourRegex.firstMatch(in: text, range: ns), let r = Range(m.range, in: text),
+           let hour = Int(text[Range(m.range(at: 1), in: text)!]), (1...12).contains(hour) {
+            return (Self.likely(Clock(hour: hour, minute: 0, meridiem: nil, padded: false)), true, r)
         }
         return nil
+    }
+
+    /// "at 3" or "at 3 o'clock" at the end of a phrase. Not "at 12 Main Street".
+    private static let atHourRegex = try! NSRegularExpression(pattern: #"(?:\bat|@)\s+(\d{1,2})(?:\s*o'?clock)?(?=\s*(?:$|[,.;!)]|(?:in|on|with|for|sharp)\b))"#, options: [.caseInsensitive])
+
+    /// With no AM or PM, 1 to 6 is almost always the afternoon. Always flagged for the person to check.
+    private static func likely(_ c: Clock) -> Int {
+        minutes(c, meridiem: nil) + ((1...6).contains(c.hour) ? 12 * 60 : 0)
     }
 
     /// The first time range in the text, like `9:00-17:00`, `10a–2p` or `22:00 to 06:00`.
@@ -159,13 +175,13 @@ nonisolated struct DateTimeReader {
     ]
     private static let monthAlternation = months.map(\.0).joined(separator: "|")
     private static let isoRegex = try! NSRegularExpression(pattern: #"\b(20\d{2})-(\d{1,2})-(\d{1,2})\b"#)
-    private static let numericRegex = try! NSRegularExpression(pattern: #"(?<![\d:])(\d{1,2})[/.](\d{1,2})(?:[/.](\d{2,4}))?(?![\d:])"#)
+    private static let numericRegex = try! NSRegularExpression(pattern: #"(?<![\d:/.$€£])(\d{1,2})([/.])(\d{1,2})(?:[/.](\d{4}|\d{2}))?(?![\d:/%]|\s*[ap]\.?m)"#, options: [.caseInsensitive])
     private static let monthDayRegex = try! NSRegularExpression(
         pattern: #"\b("# + monthAlternation + #")\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(20\d{2}))?"#, options: [.caseInsensitive])
     private static let dayMonthRegex = try! NSRegularExpression(
         pattern: #"\b(\d{1,2})(?:st|nd|rd|th)?\s+("# + monthAlternation + #")\.?\b(?:,?\s+(20\d{2}))?"#, options: [.caseInsensitive])
     private static let weekdayDayRegex = try! NSRegularExpression(
-        pattern: #"\b(sun|mon|tue|tues|wed|weds|thu|thur|thurs|fri|sat)[a-z]*\.?,?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?!\s*[:/.]\d)"#, options: [.caseInsensitive])
+        pattern: #"\b(sun|mon|tue|tues|wed|weds|thu|thur|thurs|fri|sat)[a-z]*\.?,?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?!\s*(?:[:/.]\d|[ap]\.?\s?m\b|(?:-|–|—|~|to)\s*\d))"#, options: [.caseInsensitive])
     private static let monthYearRegex = try! NSRegularExpression(pattern: #"\b("# + monthAlternation + #")\.?\s+(20\d{2})\b"#, options: [.caseInsensitive])
 
     private static func month(named word: String) -> Int? {
@@ -196,23 +212,25 @@ nonisolated struct DateTimeReader {
             guard r.location != NSNotFound, let range = Range(r, in: text) else { return nil }
             return String(text[range])
         }
-        let weekday = Self.leadingWeekday(text)
+        func weekday(before range: Range<String.Index>) -> Int? {
+            Self.weekday(endingAt: range.lowerBound, in: text) ?? Self.leadingWeekday(text)
+        }
 
         if let m = Self.isoRegex.firstMatch(in: text, range: ns), let r = Range(m.range, in: text),
            let y = Int(group(m, 1)!), let mo = Int(group(m, 2)!), let d = Int(group(m, 3)!) {
-            return finish(year: y, month: mo, day: d, weekday: weekday, doubts: [], matched: r)
+            return finish(year: y, month: mo, day: d, weekday: weekday(before: r), doubts: [], matched: r)
         }
         if let m = Self.monthDayRegex.firstMatch(in: text, range: ns), let r = Range(m.range, in: text),
            let mo = Self.month(named: group(m, 1)!), let d = Int(group(m, 2)!) {
-            return resolve(month: mo, day: d, year: group(m, 3).flatMap(Int.init), weekday: weekday, matched: r)
+            return resolve(month: mo, day: d, year: group(m, 3).flatMap(Int.init), weekday: weekday(before: r), matched: r)
         }
         if let m = Self.dayMonthRegex.firstMatch(in: text, range: ns), let r = Range(m.range, in: text),
            let d = Int(group(m, 1)!), let mo = Self.month(named: group(m, 2)!) {
-            return resolve(month: mo, day: d, year: group(m, 3).flatMap(Int.init), weekday: weekday, matched: r)
+            return resolve(month: mo, day: d, year: group(m, 3).flatMap(Int.init), weekday: weekday(before: r), matched: r)
         }
         if let m = Self.numericRegex.firstMatch(in: text, range: ns), let r = Range(m.range, in: text),
-           let a = Int(group(m, 1)!), let b = Int(group(m, 2)!) {
-            var year = group(m, 3).flatMap(Int.init)
+           let a = Int(group(m, 1)!), let b = Int(group(m, 3)!), !(a == 24 && b == 7), group(m, 2) == "/" || dayFirst || group(m, 4) != nil {
+            var year = group(m, 4).flatMap(Int.init)
             if let y = year, y < 100 { year = 2000 + y }
             var doubts: Set<ScheduleItem.Doubt> = []
             let (day, month): (Int, Int)
@@ -222,7 +240,7 @@ nonisolated struct DateTimeReader {
                 (day, month) = dayFirst ? (a, b) : (b, a)
                 if a != b { doubts.insert(.ambiguousDate) }
             } else { return nil }
-            guard var found = resolve(month: month, day: day, year: year, weekday: weekday, matched: r) else { return nil }
+            guard var found = resolve(month: month, day: day, year: year, weekday: weekday(before: r), matched: r) else { return nil }
             found.doubts.formUnion(doubts)
             return found
         }
@@ -236,19 +254,36 @@ nonisolated struct DateTimeReader {
         return nil
     }
 
-    /// A date with a month and day but maybe no year: the year that puts it nearest today.
+    /// The weekday written right before a date ("due Friday, March 6").
+    private static func weekday(endingAt index: String.Index, in text: String) -> Int? {
+        let before = text[..<index].suffix(14)
+        guard let word = before.split(whereSeparator: { !$0.isLetter }).last, before.distance(from: word.endIndex, to: before.endIndex) <= 3 else { return nil }
+        return weekday(word: String(word))
+    }
+
+    /// A date with a month and day but maybe no year. The page's own year wins, then a weekday that
+    /// fits. Otherwise it's this year, unless another year puts it much nearer today (a January date
+    /// scanned in December). A year that isn't on the page is always marked.
     private func resolve(month: Int, day: Int, year: Int?, weekday: Int?, matched: Range<String.Index>) -> FoundDate? {
         guard (1...12).contains(month), (1...31).contains(day) else { return nil }
         if let year { return finish(year: year, month: month, day: day, weekday: weekday, doubts: [], matched: matched) }
-        let thisYear = Self.calendar.component(.year, from: today)
-        var best: (Int, Int)?
-        for y in [thisYear - 1, thisYear, thisYear + 1] {
+        if var y = contextYear ?? pageYear {
+            // A December page can run into January, and the other way round.
+            if let contextMonth {
+                if contextMonth >= 11, month <= 2 { y += 1 } else if contextMonth <= 2, month >= 11 { y -= 1 }
+            }
+            return finish(year: y, month: month, day: day, weekday: weekday, doubts: [], matched: matched)
+        }
+        let thisYear = Self.calendar.component(.year, from: Self.startOfDay(today))
+        var best: (Int, Int, Bool)?
+        for y in [thisYear, thisYear + 1, thisYear - 1] {
             guard let key = Self.key(y, month, day), let d = Self.dayDate(key) else { continue }
             let distance = abs(Int(d.timeIntervalSince(Self.startOfDay(today)) / 86_400))
-            if best == nil || distance < best!.1 { best = (y, distance) }
+            if best == nil || distance < best!.1 { best = (y, distance, Self.calendar.component(.weekday, from: d) - 1 == weekday) }
         }
-        guard let (y, distance) = best else { return nil }
-        return finish(year: y, month: month, day: day, weekday: weekday, doubts: distance > 183 ? [.guessedYear] : [], matched: matched)
+        guard let (y, _, fits) = best else { return nil }
+        return finish(year: y, month: month, day: day, weekday: weekday,
+                      doubts: fits ? [] : [y == thisYear ? .assumedYear : .guessedYear], matched: matched)
     }
 
     /// `Mon 14` with no month anywhere: the nearest month where the 14th is a Monday, flagged.
@@ -283,6 +318,20 @@ nonisolated struct DateTimeReader {
         let p = key.split(separator: "-").compactMap { Int($0) }
         guard p.count == 3 else { return nil }
         return calendar.date(from: DateComponents(year: p[0], month: p[1], day: p[2]))
+    }
+
+    static func adding(_ days: Int, to key: String) -> String {
+        guard let date = dayDate(key), let moved = calendar.date(byAdding: .day, value: days, to: date) else { return key }
+        let c = calendar.dateComponents([.year, .month, .day], from: moved)
+        return self.key(c.year!, c.month!, c.day!) ?? key
+    }
+
+    /// 0 = Sunday … 6 = Saturday.
+    static func weekday(of key: String) -> Int { dayDate(key).map { calendar.component(.weekday, from: $0) - 1 } ?? 0 }
+
+    var todayKey: String {
+        let c = Self.calendar.dateComponents([.year, .month, .day], from: Self.startOfDay(today))
+        return Self.key(c.year!, c.month!, c.day!) ?? ""
     }
 
     private static func startOfDay(_ date: Date) -> Date {

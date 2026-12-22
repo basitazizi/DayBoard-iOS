@@ -90,8 +90,44 @@ extension DataStore {
         return tasks.contains { $0.dueDate == day && $0.title.lowercased().contains(needle) && ($0.description ?? "").lowercased().contains("created from") }
     }
 
-    /// Everything on one day, in the order a person would meet it.
+    /// Everything on one day, in the order a person would meet it, with the iPhone calendars they chose.
+    /// For showing inside the app. Anything seen outside it (reminders, widgets) uses `ownAgenda` or `glanceAgenda`.
     func agenda(on day: String) -> [AgendaEntry] {
+        let own = ownAgenda(on: day)
+        let pieces = PhoneCalendars.shared.pieces(on: day)
+        guard !pieces.isEmpty else { return own }
+        let known = own.map { PhoneEvents.Known(title: $0.title, start: $0.start, due: $0.due) }
+        let phone = pieces.filter { !PhoneEvents.isDuplicate($0, of: known) }.map { piece in
+            AgendaEntry(id: "phone-\(piece.event.id)-\(day)", kind: .event, source: .phone(piece.event), title: piece.event.title,
+                        start: piece.start, end: piece.end, due: nil, allDay: piece.allDay,
+                        detail: [piece.event.calendarName, piece.event.location].filter { !$0.isEmpty }.joined(separator: " \u{00B7} "),
+                        done: false, tone: .neutral)
+        }
+        return (own + phone).sorted { ($0.sortMinute, $0.title) < ($1.sortMinute, $1.title) }
+    }
+
+    /// For widgets and Live Activities, which other people can see on a locked phone.
+    func glanceAgenda(on day: String) -> [AgendaEntry] {
+        PhoneCalendars.shared.showsInWidgets ? agenda(on: day) : ownAgenda(on: day)
+    }
+
+    /// Takes up time, so it counts for free time and clashes.
+    func isBusy(_ entry: AgendaEntry) -> Bool {
+        entry.phoneEvent.map { $0.busy && PhoneCalendars.shared.countsAsBusy } ?? true
+    }
+
+    /// "Overlaps Study group by 30 min", by entry id.
+    func clashes(in entries: [AgendaEntry]) -> [String: String] {
+        guard entries.contains(where: { $0.phoneEvent != nil }) else { return [:] }
+        let slots = entries.compactMap { entry -> PhoneEvents.Slot? in
+            guard !entry.allDay, !entry.done, isBusy(entry), let start = entry.start, let end = entry.end else { return nil }
+            return .init(id: entry.id, title: entry.title, start: start, end: end, phone: entry.phoneEvent != nil)
+        }
+        return PhoneEvents.clashes(slots).mapValues { "Overlaps \($0.title) by \(Estimates.label($0.minutes))" }
+    }
+
+    /// What's on the DayBoard itself, without the iPhone's calendars.
+    func ownAgenda(on day: String) -> [AgendaEntry] {
         var items: [AgendaEntry] = []
         let weekday = DayKey.date(day).map { DayKey.weekday($0) } ?? 0
 
@@ -277,10 +313,11 @@ extension DataStore {
         return FreeTime(start: slot.0, minutes: minutes, title: work.title, taskID: work.isTask ? work.id : nil)
     }
 
-    func freeSlots(on day: String, from: Int, to: Int = dayEnd, minLength: Int, extra: [(String, Int, Int)] = []) -> [(Int, Int)] {
+    func freeSlots(on day: String, from: Int, to: Int = dayEnd, minLength: Int, extra: [(String, Int, Int)] = [],
+                   agenda entries: [AgendaEntry]? = nil) -> [(Int, Int)] {
         let buffer = 10
-        var busy = agenda(on: day).compactMap { entry -> (Int, Int)? in
-            guard let start = entry.start, let end = entry.end else { return nil }
+        var busy = (entries ?? agenda(on: day)).compactMap { entry -> (Int, Int)? in
+            guard isBusy(entry), let start = entry.start, let end = entry.end else { return nil }
             return (start - buffer, end + buffer)
         }
         busy += extra.filter { $0.0 == day }.map { ($0.1 - buffer, $0.2 + buffer) }

@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>DayBoard shows your calendar events beside your classes and tasks. It never changes them, and they stay on your iPhone.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>DayBoard uses the camera to scan a schedule. The photo stays on your iPhone.</string>
 	<key>NSSupportsLiveActivities</key>

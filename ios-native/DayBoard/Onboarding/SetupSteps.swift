@@ -51,6 +51,8 @@ struct SetupButton: View {
 struct SetupPage<Content: View>: View {
     let button: String
     let action: () -> Void
+    /// A quieter way on, such as "Maybe later".
+    var later: (title: String, action: () -> Void)?
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -64,11 +66,19 @@ struct SetupPage<Content: View>: View {
         .scrollBounceBehavior(.basedOnSize)
         .scrollIndicators(.hidden)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            SetupButton(title: button, action: action)
-                .padding(.horizontal, 24)
-                .padding(.top, 8)
-                .padding(.bottom, 12)
-                .background { SetupBarFade() }
+            VStack(spacing: 4) {
+                SetupButton(title: button, action: action)
+                if let later {
+                    Button(later.title, action: later.action)
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink2)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(.rect)
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 8)
+            .padding(.bottom, later == nil ? 12 : 2)
+            .background { SetupBarFade() }
         }
     }
 }
@@ -328,7 +338,7 @@ struct ThingsStep: View {
         }
         .sheet(isPresented: $scanning) {
             ScanFlowView(collect: { answers.add(scanned: $0) })
-                // The tabs don't exist before sign-in, so the scanner gets a stand-in for its "View schedule" step (never reached here).
+                // The tabs don't exist before sign-in, so the scanner gets a stand-in for its "See in calendar" step (never reached here).
                 .environment(Router())
                 .environment(\.palette, palette)
         }

@@ -11,6 +11,7 @@ struct EntryDetailSheet: View {
         case let .assignment(item): AssignmentEditor(assignment: item)
         case let .exam(exam): ExamEditor(exam: exam)
         case let .course(course): ClassEditor(course: course)
+        case .phone(_): PhoneEventSheet(entry: entry)
         }
     }
 }

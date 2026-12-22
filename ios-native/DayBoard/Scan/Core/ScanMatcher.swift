@@ -352,7 +352,7 @@ nonisolated struct ScanMatcher {
     func check(_ item: ScheduleItem, repeatedOnPage: Bool = false) -> ScanReview {
         var review = ScanReview()
         review.reading = item.doubts.contains(.lowConfidence) ? .low : .high
-        review.parsing = !item.isComplete ? .low : item.doubts.subtracting([.lowConfidence]).isEmpty ? .high : .medium
+        review.parsing = !item.isComplete ? .low : item.doubts.subtracting([.lowConfidence, .assumedYear]).isEmpty ? .high : .medium
 
         // Which course this belongs to.
         switch item.kind {

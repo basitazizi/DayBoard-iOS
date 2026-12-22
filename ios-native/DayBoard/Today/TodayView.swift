@@ -221,7 +221,8 @@ struct TodayWidget: View {
     private var upNext: some View {
         let next = store.upNext()
         let empty = store.tasks.isEmpty && store.events.isEmpty && store.courses.isEmpty && store.assignments.isEmpty && store.exams.isEmpty && store.habits.isEmpty
-        let today = store.agenda(on: DayKey.today)
+        // iPhone calendar events can't be ticked off, so they aren't part of "3 of 5 done".
+        let today = store.ownAgenda(on: DayKey.today)
         let doneCount = today.filter(\.done).count
         // What comes after the next thing today, so the whole afternoon reads at a glance.
         let later: [AgendaEntry] = {

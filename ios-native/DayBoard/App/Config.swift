@@ -14,7 +14,7 @@ enum Config {
     /// goes in Supabase → Authentication → Attack Protection. Empty = no CAPTCHA.
     static let turnstileSiteKey = "0x4AAAAAAGtFC4aXWLSg5ofx"
 
-    /// The website's API (assistant, Canvas import) that the app shares.
+    /// The website's API (Canvas import) that the app shares.
     static let apiBase = URL(string: "https://dayboard.dev")!
 
     /// DayBoard in a browser, for using it on a computer.

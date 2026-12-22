@@ -23,6 +23,7 @@ struct TimelineCard: View {
     @ViewBuilder private func content(now: Date) -> some View {
         let entries = store.agenda(on: day)
         let nowMinute = DataStore.minutes(of: now)
+        let clashes = store.clashes(in: entries)
         DBCard {
             weekHeader
             WeekStrip(selection: $day)
@@ -38,7 +39,7 @@ struct TimelineCard: View {
                     ForEach(lines(entries, nowMinute: nowMinute)) { line in
                         switch line {
                         case let .entry(entry, _):
-                            EntryLine(entry: entry, past: isPast(entry, nowMinute), onOpen: onOpen)
+                            EntryLine(entry: entry, past: isPast(entry, nowMinute), clash: clashes[entry.id], onOpen: onOpen)
                         case let .gap(start, end, suggestion):
                             GapLine(start: start, end: end, suggestion: suggestion)
                         case let .now(minute):
@@ -88,7 +89,8 @@ struct TimelineCard: View {
 
     /// "3 of 7 done · 2h 15m of work left", with a bar.
     @ViewBuilder private func summary(_ entries: [AgendaEntry], nowMinute: Int) -> some View {
-        let counted = entries.filter { !$0.allDay }
+        // iPhone calendar events are only shown; they aren't something to get done.
+        let counted = entries.filter { !$0.allDay && $0.phoneEvent == nil }
         let finished = counted.filter { $0.done || isPast($0, nowMinute) }.count
         let workLeft = entries.filter { $0.canComplete && !$0.done }.reduce(0) { $0 + estimate($1) }
         if !counted.isEmpty {
@@ -219,11 +221,13 @@ private let timeColumn: CGFloat = 58
 
 /// One thing on the timeline: its time, a dot on the rail and the row you can swipe.
 private struct EntryLine: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(DataStore.self) private var store
     @Environment(Router.self) private var router
     @Environment(\.palette) private var palette
     let entry: AgendaEntry
     let past: Bool
+    var clash: String?
     let onOpen: (AgendaEntry) -> Void
 
     private var time: String {
@@ -260,7 +264,7 @@ private struct EntryLine: View {
             Text(time)
                 .font(.caption.weight(.semibold)).monospacedDigit()
                 .foregroundStyle(faded ? Color.ink3 : Color.ink2)
-                .frame(width: timeColumn, alignment: .leading)
+                .timeWidth(timeColumn)
                 .padding(.top, 17)
             rail
             SwipeRow(leading: leading, trailing: trailing) {
@@ -278,7 +282,7 @@ private struct EntryLine: View {
         ZStack(alignment: .top) {
             Rectangle().fill(Color.line).frame(width: 2).frame(maxHeight: .infinity)
             Circle()
-                .fill(faded ? Color.track : palette.color(entry.tone))
+                .fill(faded ? Color.track : palette.color(entry))
                 .overlay(Circle().strokeBorder(Color.surface, lineWidth: 2))
                 .frame(width: 12, height: 12)
                 .padding(.top, 19)
@@ -289,19 +293,21 @@ private struct EntryLine: View {
 
     private var row: some View {
         HStack(spacing: 10) {
-            Stripe(tone: faded ? .neutral : entry.tone).frame(height: 34)
+            EntryStripe(entry: entry, faded: faded).frame(height: 34)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(entry.title)
                         .font(.body.weight(.semibold))
                         .strikethrough(entry.done, color: .secondary)
                         .foregroundStyle(faded ? Color.ink3 : .primary)
-                        .lineLimit(1)
+                        .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                     if entry.imported { CanvasBadge() }
+                    if entry.phoneEvent != nil { PhoneBadge() }
                 }
                 if !subtitle.isEmpty {
-                    Text(subtitle).font(.footnote).foregroundStyle(Color.ink2).lineLimit(1)
+                    Text(subtitle).font(.footnote).foregroundStyle(Color.ink2).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                 }
+                if let clash, !past { ClashLabel(text: clash) }
             }
             Spacer(minLength: 4)
             if entry.planned {
@@ -324,7 +330,7 @@ private struct EntryLine: View {
         .padding(.leading, 10)
         .padding(.trailing, entry.canComplete ? 0 : 12)
         .frame(minHeight: 56)
-        .background(faded ? Color.clear : palette.color(entry.tone).opacity(0.07))
+        .background(faded ? Color.clear : palette.color(entry).opacity(0.07))
         .contentShape(.rect)
     }
 
@@ -365,7 +371,7 @@ private struct EntryLine: View {
     }
 
     @ViewBuilder private var menu: some View {
-        Button("Edit", systemImage: "pencil") { onOpen(entry) }
+        Button(entry.phoneEvent == nil ? "Edit" : "Details", systemImage: entry.phoneEvent == nil ? "pencil" : "info.circle") { onOpen(entry) }
         if entry.canComplete {
             Button(entry.done ? "Mark not done" : "Mark done", systemImage: entry.done ? "arrow.uturn.backward" : "checkmark") {
                 withAnimation(.snappy) { store.toggleDone(entry) }
@@ -397,7 +403,7 @@ private struct GapLine: View {
             Text(DayKey.timeLabel(start))
                 .font(.caption.weight(.semibold)).monospacedDigit()
                 .foregroundStyle(Color.ink3)
-                .frame(width: timeColumn, alignment: .leading)
+                .timeWidth(timeColumn)
                 .padding(.top, 15)
             Rectangle().fill(Color.line).frame(width: 2).frame(maxHeight: .infinity).frame(width: 12)
             VStack(alignment: .leading, spacing: 8) {
@@ -441,7 +447,7 @@ private struct NowLine: View {
             Text(DayKey.timeLabel(minute))
                 .font(.caption.weight(.bold)).monospacedDigit()
                 .foregroundStyle(.red)
-                .frame(width: timeColumn, alignment: .leading)
+                .timeWidth(timeColumn)
             ZStack {
                 Rectangle().fill(Color.line).frame(width: 2).frame(maxHeight: .infinity)
                 Circle().fill(.red).frame(width: 10, height: 10)

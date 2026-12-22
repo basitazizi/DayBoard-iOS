@@ -732,7 +732,9 @@ struct GeneralSettings: View {
                           options: [(60, "1h"), (120, "2h"), (180, "3h"), (240, "4h")])
             }
 
-            RemindersCard()
+            CalendarsCard()
+
+            NotificationsCard()
 
             SmartScanCard()
 
@@ -815,35 +817,102 @@ private struct SmartScanCard: View {
     }
 }
 
-private struct RemindersCard: View {
+private struct NotificationsCard: View {
     @Environment(DataStore.self) private var store
     @Environment(\.palette) private var palette
-    @State private var status = Reminders.Status.unknown
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var status: Reminders.Status?
+    @State private var testing = false
+    @State private var testFailed = false
 
     var body: some View {
         DBCard {
-            CardHeader(title: "Reminders") { Image(systemName: "bell").foregroundStyle(Color.ink3) }
-            SettingLine(title: "Remind me before things start", detail: "Classes, events, exams, study sessions and timed deadlines", first: true) {
-                Toggle("Reminders", isOn: Binding(get: { store.reminders }, set: { on in
-                    store.setPrefs(["reminders": .bool(on)])
-                    Task {
-                        if on { status = await Reminders.requestPermission() }
-                        await Reminders.reschedule(store)
+            CardHeader(title: "Notifications") { Image(systemName: "bell").foregroundStyle(Color.ink3).accessibilityHidden(true) }
+            switch status {
+            case .granted:
+                SettingLine(title: "Allowed on this iPhone", detail: "Reminders arrive even when DayBoard is closed", first: true) {
+                    Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(palette.color(.green)).accessibilityHidden(true)
+                }
+            case .denied:
+                SettingLine(title: "Notifications are off", detail: "Turn on Allow Notifications for DayBoard in iPhone Settings", first: true) {
+                    Button("Open Settings") {
+                        if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) }
                     }
-                }))
-                .labelsHidden().tint(palette.toggle)
+                    .buttonStyle(AccentButtonStyle(small: true))
+                }
+            case .unknown:
+                SettingLine(title: "Get reminders on this iPhone", detail: "A nudge before things start", first: true) {
+                    Button("Turn on") {
+                        Haptics.tap()
+                        if store.reminderGroups.isEmpty { store.setReminderGroups(Set(ReminderPlan.Group.allCases)) }
+                        ask()
+                    }
+                    .buttonStyle(AccentButtonStyle(small: true))
+                }
+            case nil: EmptyView()
             }
-            SettingLine(title: "How early", detail: "Minutes before the start or due time") { EmptyView() }
-            Segmented(selection: Binding(get: { store.reminderLead }, set: { lead in
-                store.setPrefs(["reminderLead": .integer(lead)])
-                Task { await Reminders.reschedule(store) }
-            }), options: [(5, "5"), (10, "10"), (15, "15"), (30, "30")])
-            if store.reminders {
-                Text(status == .denied ? "Notifications are off for DayBoard. Turn them on in Settings → Notifications → DayBoard."
-                                       : "You'll get a notification on this phone, even when DayBoard is closed.")
-                    .font(.footnote).foregroundStyle(Color.ink2).padding(.top, 10)
+            // Nothing below could work while iOS blocks notifications.
+            Group {
+                kind(.classes, "Classes and events", detail: "Before they start")
+                kind(.exams, "Exams and assignments", detail: "Before they start or are due")
+                kind(.tasks, "Tasks", detail: "Before the time you set")
+                SettingLine(title: "Morning plan", detail: "Your day at \(DayKey.timeLabel(ReminderPlan.morningMinute)), when something is planned") {
+                    Toggle("Morning plan", isOn: Binding(get: { store.morningPlan }, set: { on in
+                        store.setPrefs(["morningPlan": .bool(on)])
+                        if on, status == .unknown { ask() } else { Reminders.refreshSoon(store) }
+                    }))
+                    .labelsHidden().tint(palette.toggle)
+                }
+                SettingLine(title: "How early", detail: "Minutes before the start or due time") { EmptyView() }
+                Segmented(selection: Binding(get: { store.reminderLead }, set: { lead in
+                    store.setPrefs(["reminderLead": .integer(lead)])
+                    Reminders.refreshSoon(store)
+                }), options: [(5, "5"), (10, "10"), (15, "15"), (30, "30")])
+            }
+            .disabled(status == .denied)
+            .opacity(status == .denied ? 0.5 : 1)
+            if status == .granted {
+                Button(testing ? "Arriving in 5 seconds. Lock your iPhone to see it there." : "Send test notification", systemImage: "bell.badge") {
+                    Haptics.tap()
+                    Task {
+                        testing = await Reminders.sendTest()
+                        testFailed = !testing
+                        try? await Task.sleep(for: .seconds(6))
+                        testing = false
+                    }
+                }
+                .buttonStyle(SoftButtonStyle(small: true))
+                .disabled(testing)
+                .padding(.top, 14)
+                if testFailed {
+                    Text("iOS didn't accept the test. Check Notifications in iPhone Settings.").font(.footnote).foregroundStyle(.orange).padding(.top, 6)
+                }
             }
         }
         .task { status = await Reminders.status() }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            // Coming back from iPhone Settings, where this may have changed.
+            Task { status = await Reminders.status(); await Reminders.reschedule(store) }
+        }
+    }
+
+    private func ask() {
+        Task {
+            status = await Reminders.requestPermission()
+            await Reminders.reschedule(store)
+        }
+    }
+
+    private func kind(_ group: ReminderPlan.Group, _ title: String, detail: String) -> some View {
+        SettingLine(title: title, detail: detail) {
+            Toggle(title, isOn: Binding(get: { store.reminderGroups.contains(group) }, set: { on in
+                var groups = store.reminderGroups
+                if on { groups.insert(group) } else { groups.remove(group) }
+                store.setReminderGroups(groups)
+                if on, status == .unknown { ask() }
+            }))
+            .labelsHidden().tint(palette.toggle)
+        }
     }
 }

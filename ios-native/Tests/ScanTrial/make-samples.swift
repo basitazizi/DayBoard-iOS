@@ -129,3 +129,45 @@ save("10-month-calendar", w: 1260, h: 820) {
     ])
 }
 print("ok")
+
+// Pages with no table: a flyer, an email, a chat, a short shift text and a notice on its side (all made up).
+save("11-flyer", w: 900, h: 1200) {
+    NSColor(red: 0.12, green: 0.2, blue: 0.45, alpha: 1).setFill(); NSRect(x: 0, y: 0, width: 900, height: 1200).fill()
+    text("ENGINEERING CLUB PRESENTS", 180, 100, size: 26, color: .white)
+    text("Student Engineering", 90, 220, size: 72, bold: true, color: .white)
+    text("Conference", 230, 320, size: 72, bold: true, color: .white)
+    text("February 12", 290, 560, size: 50, bold: true, color: .yellow)
+    text("9 AM – 4 PM", 310, 640, size: 44, color: .yellow)
+    text("Student Union", 310, 800, size: 38, color: .white)
+    text("Free lunch for everyone", 270, 1040, size: 28, color: .white)
+}
+save("12-email", w: 1000, h: 760) {
+    let lines = ["From: Riverside Clinic", "Sent: Monday, December 21, 2026 9:04 AM", "Subject: Appointment confirmed", "", "Hi Jordan,", "",
+                 "Your appointment with Dr. Lee is confirmed for Tuesday,", "January 12 at 2:30 PM at Riverside Clinic.", "Please arrive 10 minutes early.", "", "See you soon,", "The front desk"]
+    for (i, line) in lines.enumerated() { text(line, 50, 40 + CGFloat(i) * 54, size: 28) }
+}
+save("13-chat", w: 750, h: 700) {
+    for (i, m) in [("Hey! Movie Saturday 7 PM?", false), ("Yes! And brunch Sunday 11 AM", true), ("Perfect, see you there", false)].enumerated() {
+        let y = 80 + CGFloat(i) * 160
+        (m.1 ? NSColor.systemBlue : NSColor(white: 0.88, alpha: 1)).setFill()
+        NSBezierPath(roundedRect: NSRect(x: m.1 ? 170 : 40, y: y, width: 540, height: 100), xRadius: 36, yRadius: 36).fill()
+        text(m.0, m.1 ? 200 : 70, y + 32, size: 30, color: m.1 ? .white : .black)
+    }
+}
+save("14-shift-text", w: 1000, h: 300) {
+    text("Monday 9 AM–5 PM, Wednesday 12 PM–8 PM,", 40, 80, size: 32)
+    text("Friday 10 AM–6 PM", 40, 140, size: 32)
+}
+save("15-exam-notice-sideways", w: 700, h: 700, rotate: 90) {
+    text("Final exam on December 28", 80, 260, size: 38)
+    text("at 10 AM in Room 204.", 80, 330, size: 38)
+}
+save("16-deadlines-sentence", w: 1000, h: 300) {
+    text("Project proposal due January 20. Final", 40, 80, size: 34)
+    text("presentation February 15.", 40, 140, size: 34)
+}
+save("17-class-rows", w: 1100, h: 420) {
+    text("Spring schedule", 40, 30, size: 30, bold: true)
+    grid(x: 40, y: 100, cols: [360, 160, 320, 160], rowH: 64, rows: [["Course", "Days", "Time", "Room"], ["CS 210 Data Structures", "Mon, Wed", "10:00 AM - 11:15 AM", "Hall B"],
+        ["BIO 101 Biology", "TTh", "1:00 PM - 2:15 PM", "Sci 120"], ["ENG 105 Writing", "Friday", "9:00 AM - 11:50 AM", "Rm 12"]])
+}

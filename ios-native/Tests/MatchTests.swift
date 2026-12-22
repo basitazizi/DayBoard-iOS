@@ -202,8 +202,8 @@ func runMatchTests() {
     check(table.items.map(\.kind) == [.assignment, .assignment, .exam], "table kinds")
     check(table.items.first?.courseCode == "CS 250" && table.items.first?.start == 1439, "table course and time")
     let tableReview = m.review(table.items)
-    check(table.items.count == 3 && tableReview[table.items[0].id]?.group == .alreadyAdded && tableReview[table.items[1].id]?.group == .newItem
-          && tableReview[table.items[2].id]?.group == .alreadyAdded, "table rows matched")
+    check(table.items.count == 3 && tableReview[table.items[0].id]?.group == .alreadyAdded && tableReview[table.items[1].id]?.group == .needsReview
+          && tableReview[table.items[2].id]?.group == .alreadyAdded, "table rows matched, and a guessed year waits for a look")
 
     let month = parser.parse(ScanDocument(title: "March 2027", tables: [[
         ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(c),

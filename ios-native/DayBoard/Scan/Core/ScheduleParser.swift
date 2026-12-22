@@ -28,6 +28,7 @@ nonisolated struct ScheduleParser {
 
     func parse(_ doc: ScanDocument) -> Result {
         guard doc.characterCount <= ScanLimits.maxCharacters else { return Result(layout: .none, items: [], groups: []) }
+        let doc = Self.repaired(doc)
         var reader = DateTimeReader(today: today, dayFirst: dayFirst)
         let pageText = ([doc.title ?? ""] + doc.lines.map(\.text)).joined(separator: "\n")
         if let context = DateTimeReader.monthAndYear(in: pageText) {
@@ -36,7 +37,13 @@ nonisolated struct ScheduleParser {
         }
         let allText = pageText + "\n" + doc.tables.flatMap { $0.flatMap { $0.map(\.text) } }.joined(separator: "\n")
         reader.prefers24h = Self.uses24h(allText)
+        if reader.contextYear == nil { reader.pageYear = Self.onlyYear(in: allText, near: reader.todayKey) }
+        reader.weekOf = ([doc.title ?? ""] + doc.lines.map(\.text)).lazy.compactMap { Self.weekHeading($0, reader: reader) }.first
 
+        for table in doc.tables {
+            let classes = parseClassTable(table, reader: reader)
+            if !classes.isEmpty { return Result(layout: .timetable, items: Self.mergeClasses(classes), groups: []) }
+        }
         for table in doc.tables {
             if let grid = parseGrid(table, title: doc.title, reader: reader), !grid.items.isEmpty {
                 return grid
@@ -58,7 +65,7 @@ nonisolated struct ScheduleParser {
                 items += found
             }
         }
-        items += parseList(pageLines + leftoverLines, title: doc.title, reader: reader)
+        items += parseText(pageLines + leftoverLines, title: doc.title, reader: reader)
         return Result(layout: items.isEmpty ? .none : .list, items: Array(items.prefix(ScanLimits.maxItemsPerImport * 2)), groups: [])
     }
 
@@ -132,6 +139,7 @@ nonisolated struct ScheduleParser {
     private func rota(_ body: [[ScanDocument.Cell]], columns: [Column], title: String?, reader: DateTimeReader) -> Result {
         var items: [ScheduleItem] = []
         var groups: [String] = []
+        var undated: [UUID: Int] = [:]
         let shiftTitle = Self.shiftTitle(from: title)
         for row in body {
             let person = ScanText.clean(row.first?.text ?? "", limit: 60)
@@ -147,6 +155,8 @@ nonisolated struct ScheduleParser {
                 if let date = column.date {
                     item.date = date.key
                     item.doubts.formUnion(date.doubts)
+                } else if let weekday = column.weekday {
+                    undated[item.id] = weekday
                 }
                 // A note in the cell besides the time ("Bar", "Till 2") becomes the place.
                 var rest = text
@@ -161,6 +171,7 @@ nonisolated struct ScheduleParser {
             }
             if personItems > 0, !person.isEmpty, !groups.contains(person) { groups.append(person) }
         }
+        Self.fillWeeks(&items, weekdays: undated, reader: reader)
         // A rota for one person needs no "whose shifts?" choice.
         if groups.count <= 1 { for i in items.indices { items[i].group = nil } ; groups = [] }
         return Result(layout: .rota, items: items, groups: groups)
@@ -225,7 +236,7 @@ nonisolated struct ScheduleParser {
         return merged
     }
 
-    private static let codeRegex = try! NSRegularExpression(pattern: #"\b([A-Z]{2,5})\s?-?(\d{2,4}[A-Z]?)\b"#)
+    static let codeRegex = try! NSRegularExpression(pattern: #"\b([A-Z]{2,5})\s?-?(\d{2,4}[A-Z]?)\b"#)
     /// A room at the end of a line: a room word and a number, like "Rm 12" or "Sci 120".
     private static let trailingRoomRegex = try! NSRegularExpression(
         pattern: #"\b(rm|room|hall|lab|sci|bldg|building)\s?-?\d{1,4}[A-Z]?$"#, options: [.caseInsensitive])
@@ -266,92 +277,8 @@ nonisolated struct ScheduleParser {
 
     // MARK: Lists
 
-    private static let skipWords = ["day off", "off", "no shift", "rest day", "holiday"]
-    private static let locationPrefix = try! NSRegularExpression(pattern: #"^\s*(location|where|place|address|venue|lieu|room)\s*[:\-]\s*"#, options: [.caseInsensitive])
-
-    private func parseList(_ lines: [ScanDocument.Line], title: String?, reader: DateTimeReader) -> [ScheduleItem] {
-        struct Draft {
-            var date: DateTimeReader.FoundDate
-            var range: DateTimeReader.TimeRange?
-            var single: (minutes: Int, ambiguous: Bool)?
-            var titles: [String] = []
-            var location = ""
-            var skip = false
-            var closed = false
-            var lowConfidence = false
-            var heading: Heading?
-        }
-        var drafts: [Draft] = []
-        var heading: Heading?
-        let fallbackTitle = Self.documentTitle(title)
-
-        for line in lines {
-            var text = line.text
-            let found = reader.date(in: text)
-            if found == nil, let h = Self.heading(text, reader: reader) {
-                // A course heading: the items under it belong to that course.
-                heading = h
-                if !drafts.isEmpty { drafts[drafts.count - 1].closed = true }
-                continue
-            }
-            if let found {
-                text.removeSubrange(found.matched)
-                text = Self.dropWeekdays(text)
-                drafts.append(Draft(date: found, heading: heading))
-            }
-            guard !drafts.isEmpty, !drafts[drafts.count - 1].closed else { continue }
-            if line.confidence < ScanLimits.lowConfidence { drafts[drafts.count - 1].lowConfidence = true }
-            if let range = reader.timeRange(in: text), drafts[drafts.count - 1].range == nil {
-                drafts[drafts.count - 1].range = range.range
-                text.removeSubrange(range.matched)
-            } else if drafts[drafts.count - 1].range == nil, drafts[drafts.count - 1].single == nil, let one = reader.singleTime(in: text) {
-                drafts[drafts.count - 1].single = (one.minutes, one.ambiguous)
-                text.removeSubrange(one.matched)
-            }
-            let rest = ScanText.clean(text, limit: 300).trimmingCharacters(in: CharacterSet(charactersIn: ":,·•-–à@ "))
-            guard !rest.isEmpty else { continue }
-            if Self.skipWords.contains(rest.lowercased()) { drafts[drafts.count - 1].skip = true; continue }
-            let ns = NSRange(rest.startIndex..., in: rest)
-            if let m = Self.locationPrefix.firstMatch(in: rest, range: ns), let r = Range(m.range, in: rest) {
-                drafts[drafts.count - 1].location = String(rest[r.upperBound...]).trimmingCharacters(in: .whitespaces)
-            } else {
-                drafts[drafts.count - 1].titles.append(rest)
-            }
-        }
-
-        var items: [ScheduleItem] = []
-        for draft in drafts where !draft.skip {
-            let first = draft.titles.first.map { Self.stripLabel($0) } ?? ""
-            let all = draft.titles.joined(separator: " ")
-            var item: ScheduleItem
-            switch Self.kind(for: all, timed: draft.range != nil) {
-            case .event:
-                // A date with no time at all isn't an event DayBoard can place (and isn't invented).
-                guard draft.range != nil || draft.single != nil else { continue }
-                let titleText = first.isEmpty ? (fallbackTitle ?? "") : first
-                let context = ([title ?? ""] + draft.titles).joined(separator: " ")
-                item = ScheduleItem(kind: .event, title: String(titleText.prefix(ScanLimits.maxTitle)), date: draft.date.key,
-                                    start: draft.range?.start ?? draft.single?.minutes, end: draft.range?.end,
-                                    location: String(draft.location.prefix(ScanLimits.maxLocation)),
-                                    category: Self.category(for: context, fallback: "other"))
-                if first.isEmpty && !titleText.isEmpty { item.doubts.insert(.guessedTitle) }
-                if let code = Self.code(in: all) { item.courseCode = code }
-            case let kind:
-                item = Self.deadline(kind, text: first.isEmpty ? all : first, date: draft.date.key,
-                                     time: draft.single?.minutes ?? draft.range?.start, heading: draft.heading)
-                item.location = String(draft.location.prefix(ScanLimits.maxLocation))
-            }
-            item.doubts.formUnion(draft.date.doubts)
-            if draft.range?.ambiguous == true || draft.single?.ambiguous == true { item.doubts.insert(.ambiguousTime) }
-            if item.overnight { item.doubts.insert(.overnight) }
-            if draft.lowConfidence { item.doubts.insert(.lowConfidence) }
-            // The same entry written twice (two languages, a summary line) is one item.
-            if items.contains(where: { $0.kind == item.kind && $0.date == item.date && $0.start == item.start && $0.end == item.end
-                && (item.kind == .event || MatchText.normalize($0.title) == MatchText.normalize(item.title)) }) { continue }
-            items.append(item)
-        }
-        return items
-    }
+    static let skipWords = ["day off", "off", "no shift", "rest day", "holiday"]
+    static let locationPrefix = try! NSRegularExpression(pattern: #"^\s*(location|where|place|address|venue|lieu|room)\s*[:\-]\s*"#, options: [.caseInsensitive])
 
     // MARK: Assignments, exams and course headings
 
@@ -361,17 +288,17 @@ nonisolated struct ScheduleParser {
     }
 
     private static let headingPrefix = try! NSRegularExpression(pattern: #"^\s*(course|class|subject|module)\s*[:\-]\s*"#, options: [.caseInsensitive])
-    private static let dueWords = try! NSRegularExpression(
-        pattern: #"\b(due|deadline|submit(ted)?\s*by|submission|turn\s*in|hand\s*in|assignment|homework|hw|problem\s*set|pset|worksheet|essay|paper|project|lab\s*report|reading|quiz(zes)?)\b"#,
+    static let dueWords = try! NSRegularExpression(
+        pattern: #"\b(due|deadline|submit(ted)?\s*by|submission|turn\s*in|hand\s*in|assignment|homework|hw|problem\s*set|pset|worksheet|essay|paper|project|lab\s*report|reading|quiz(zes)?|proposal|presentation|portfolio)\b"#,
         options: [.caseInsensitive])
-    private static let dueLabel = try! NSRegularExpression(
+    static let dueLabel = try! NSRegularExpression(
         pattern: #"\s*[-–—:,(]?\s*\b(due(\s*(date|by|on|at))?|deadline|submit\s*by|turn\s*in\s*by|hand\s*in\s*by)\b\s*[:)]?\s*"#, options: [.caseInsensitive])
     /// "at", "on", "by" left over once the date and time are taken out ("Final exam at").
     private static let trailingLink = try! NSRegularExpression(pattern: #"(\s+(at|on|by|from|@))+\s*$"#, options: [.caseInsensitive])
     private static let examWords = try! NSRegularExpression(pattern: #"\b(exam|midterm|mid-term|test)\b"#, options: [.caseInsensitive])
     private static let finalWork = try! NSRegularExpression(pattern: #"\b(project|paper|essay|report|presentation|draft|portfolio|reflection)\b"#, options: [.caseInsensitive])
 
-    private static func has(_ regex: NSRegularExpression, _ text: String) -> Bool {
+    static func has(_ regex: NSRegularExpression, _ text: String) -> Bool {
         regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
     }
 
@@ -443,7 +370,7 @@ nonisolated struct ScheduleParser {
 
     // MARK: Tables with column headings
 
-    private enum Role { case title, date, time, course, room, type }
+    private enum Role { case title, date, time, course, room, type, days }
 
     private static func role(of header: String) -> Role? {
         let h = MatchText.normalize(header)
@@ -452,11 +379,39 @@ nonisolated struct ScheduleParser {
             (.time, ["time", "due time", "start", "start time"]),
             (.course, ["course", "class", "subject", "module", "code", "course code"]),
             (.room, ["room", "location", "where", "venue", "place"]),
+            (.days, ["days", "meeting days", "meets", "weekday", "weekdays", "days time", "day time", "days times", "meeting times"]),
             (.type, ["type", "kind", "category"]),
             (.title, ["assignment", "assignments", "task", "item", "title", "name", "activity", "description", "event", "exam", "assessment", "what", "topic", "work"]),
         ]
         for (role, words) in rules where words.contains(h) { return role }
         return nil
+    }
+
+    /// A table with one class per row: "Course | Days | Time | Room".
+    private func parseClassTable(_ table: [[ScanDocument.Cell]], reader: DateTimeReader) -> [ScheduleItem] {
+        guard let (headerIndex, roles) = table.prefix(2).enumerated().lazy.compactMap({ index, row -> (Int, [Role?])? in
+            let roles = row.map { Self.role(of: $0.text) }
+            return (roles.contains(.course) || roles.contains(.title)) && (roles.contains(.days) || roles.contains(.date)) ? (index, roles) : nil
+        }).first else { return [] }
+        var items: [ScheduleItem] = []
+        for row in table.dropFirst(headerIndex + 1) {
+            func cells(_ wanted: Set<Role>) -> String {
+                zip(roles, row).filter { $0.0.map(wanted.contains) == true }.map(\.1.text).filter { !$0.isEmpty }.joined(separator: "\n")
+            }
+            let when = cells([.days, .date]), name = cells([.course, .title])
+            let days = Self.weekdays(in: when)
+            // A date in the column means these are one-off items, not weekly classes.
+            guard !name.isEmpty, !days.isEmpty, reader.date(in: when) == nil,
+                  let time = reader.timeRange(in: cells([.time])) ?? reader.timeRange(in: when) else { continue }
+            let parts = Self.classParts(name)
+            let room = ScanText.clean(cells([.room]), limit: ScanLimits.maxLocation)
+            var item = ScheduleItem(kind: .classItem, title: parts.title, weekdays: days, start: time.range.start, end: time.range.end,
+                                    location: room.isEmpty ? parts.room : room, courseCode: parts.code, category: "school")
+            if time.range.ambiguous { item.doubts.insert(.ambiguousTime) }
+            if row.contains(where: { $0.confidence < ScanLimits.lowConfidence }) { item.doubts.insert(.lowConfidence) }
+            items.append(item)
+        }
+        return items
     }
 
     /// A table like "Assignment | Course | Due" or "Exam | Date | Time | Room": one item per row.
@@ -582,7 +537,8 @@ nonisolated struct ScheduleParser {
                     let single = range == nil ? reader.singleTime(in: rest) : nil
                     if let single { rest.removeSubrange(single.matched) }
                     rest = ScanText.clean(rest, limit: 300).trimmingCharacters(in: CharacterSet(charactersIn: ":,·•-–@ "))
-                    guard !rest.isEmpty else { continue }
+                    // A lone character is a misread day number, not an entry.
+                    guard rest.filter({ $0.isLetter || $0.isNumber }).count >= 2 else { continue }
                     let kind = Self.kind(for: rest, timed: range != nil)
                     var item: ScheduleItem
                     if kind == .event {
@@ -605,7 +561,7 @@ nonisolated struct ScheduleParser {
         return items.isEmpty ? nil : Result(layout: .calendar, items: items, groups: [])
     }
 
-    private static let weekdayWord = try! NSRegularExpression(
+    static let weekdayWord = try! NSRegularExpression(
         pattern: #"\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tues?|wed|thu|thurs?|fri|sat)\b\.?,?"#, options: [.caseInsensitive])
 
     /// Takes the weekday names out of a line once its date has been read ("Mon, " left over from "Mon, Dec 21").
@@ -614,7 +570,7 @@ nonisolated struct ScheduleParser {
     }
 
     /// "Appointment:" → "Appointment"; "Exam reminder: CHEM 110 Final" → "CHEM 110 Final".
-    private static func stripLabel(_ text: String) -> String {
+    static func stripLabel(_ text: String) -> String {
         let trimmed = text.trimmingCharacters(in: CharacterSet(charactersIn: ":,·•-– "))
         if let colon = trimmed.firstIndex(of: ":") {
             let after = trimmed[trimmed.index(after: colon)...].trimmingCharacters(in: .whitespaces)

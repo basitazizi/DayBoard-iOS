@@ -53,7 +53,8 @@ extension DataStore {
         let habitsLeft = habits.filter { $0.isDue(on: weekday) && !isHabitDone($0, on: today) }
         let examToday = exams.first { $0.examDate == today && $0.score == nil }
         let examTomorrow = exams.first { $0.examDate == tomorrow && $0.score == nil }
-        let dayDone = !todayItems.isEmpty && openWork.isEmpty && current == nil && next == nil
+        // Events from the iPhone's calendars can't be finished, so they alone don't make a "day complete".
+        let dayDone = todayItems.contains { $0.phoneEvent == nil } && openWork.isEmpty && current == nil && next == nil
         let late = scene == .evening || scene == .night
         var usedNext = false
 

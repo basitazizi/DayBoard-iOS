@@ -268,7 +268,14 @@ struct FocusSessionView: View {
         content.body = onBreak ? "Ready for the next round?" : "Nice work. Take a break."
         content.sound = .default
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, date.timeIntervalSinceNow), repeats: false)
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: Reminders.focusID, content: content, trigger: trigger))
+        let request = UNNotificationRequest(identifier: Reminders.focusID, content: content, trigger: trigger)
+        Task {
+            // iOS drops the alert without a word if it never asked for permission.
+            if await Reminders.status() == .unknown { await Reminders.requestPermission() }
+            // Paused, ended or moved on while the question was open: this alert is out of date.
+            guard !finished, pausedRemaining == nil, !waiting, date == endsAt, date > .now else { return }
+            try? await UNUserNotificationCenter.current().add(request)
+        }
     }
 
     private func totalFocused() -> TimeInterval {

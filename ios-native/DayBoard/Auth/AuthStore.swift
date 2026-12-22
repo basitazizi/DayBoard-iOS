@@ -114,10 +114,11 @@ final class AuthStore {
     /// Removes what this phone kept about a deleted account.
     private func clearDeviceData(of id: UUID) async {
         for key in ["guest-prefs", "guest-profile", "guestDisplayName", "lastAuthMethod", "assignment-done-times",
-                    "live-activity-skipped", "live-activity-shown", "birthday-shown", AIConsent.key(id)] {
+                    "live-activity-skipped", "live-activity-shown", "birthday-shown", "assistant-consent-\(id.uuidString.lowercased())"] {
             UserDefaults.standard.removeObject(forKey: key)
         }
         ScanAliases.clear(id)
+        PhoneCalendars.shared.forget()
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
     }

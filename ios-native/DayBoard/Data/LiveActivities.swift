@@ -175,14 +175,14 @@ extension DataStore {
         let parts = id.split(separator: "|")
         guard parts.count == 3 else { return nil }
         let day = String(parts[1])
-        return agenda(on: day).first { $0.id == String(parts[0]) }
+        return glanceAgenda(on: day).first { $0.id == String(parts[0]) }
     }
 
     /// The class or event happening now, else the next thing starting or due within the hour.
     func liveState(now: Date = .now, skipping skipped: (String) -> Bool) -> DayBoardActivity.ContentState? {
         let day = DayKey.key(now)
         let current = Self.minutes(of: now)
-        let entries = agenda(on: day).filter { entry in
+        let entries = glanceAgenda(on: day).filter { entry in
             !entry.allDay && !entry.done && (entry.start ?? entry.due) != nil && !skipped(liveID(entry, on: day))
         }
         let later = entries.filter { ($0.start ?? $0.due!) > current }
@@ -195,18 +195,24 @@ extension DataStore {
     }
 
     private func liveItem(_ entry: AgendaEntry, on day: String) -> DayBoardActivity.Item {
-        func date(_ minute: Int) -> Date { DayKey.dateTime(day, String(format: "%02d:%02d", minute / 60, minute % 60)) }
+        func date(_ minute: Int) -> Date {
+            // Overnight events run to midnight on their first day, which is the start of the next one.
+            DayKey.dateTime(minute < 24 * 60 ? day : DayKey.adding(1, to: day), String(format: "%02d:%02d", minute / 60 % 24, minute % 60))
+        }
         let start = entry.start ?? entry.due ?? 0
         let end = entry.end.flatMap { $0 > start ? $0 : nil }
-        let tint = liveTint(entry.tone)
+        let tint = liveTint(entry)
         return .init(id: liveID(entry, on: day), title: entry.title, detail: entry.detail, label: entry.label,
                      icon: entry.kind == .task ? "checklist" : entry.icon, time: entry.timeText,
                      start: date(start), end: end.map(date), isDeadline: entry.start == nil,
                      tintLight: tint.light, tintDark: tint.dark)
     }
 
-    func liveTint(_ tone: Tone) -> (light: String, dark: String) {
-        let color = UIColor(palette.color(tone))
+    func liveTint(_ tone: Tone) -> (light: String, dark: String) { liveTint(palette.color(tone)) }
+    func liveTint(_ entry: AgendaEntry) -> (light: String, dark: String) { liveTint(palette.color(entry)) }
+
+    private func liveTint(_ shown: Color) -> (light: String, dark: String) {
+        let color = UIColor(shown)
         func hex(_ style: UIUserInterfaceStyle) -> String {
             color.resolvedColor(with: UITraitCollection(userInterfaceStyle: style)).hexString
         }
@@ -255,6 +261,7 @@ struct LiveActivitySync: ViewModifier {
                 .onChange(of: store.courses) { sync() }
                 .onChange(of: store.exams) { sync() }
                 .onChange(of: store.prefs) { sync() }
+                .onChange(of: PhoneCalendars.shared.version) { sync() }
         }
     }
 }

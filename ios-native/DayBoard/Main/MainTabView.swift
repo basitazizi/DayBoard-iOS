@@ -49,7 +49,9 @@ struct MainTabView: View {
             await store.load(userID: auth.userID)
             await store.applyPendingSetup(auth: auth)
         }
+        .task { await PhoneCalendars.shared.refresh() }
         .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await PhoneCalendars.shared.refresh() } }
             if phase == .active, store.phase != .loading, store.phase != .idle {
                 Task {
                     await store.load(userID: auth.userID)

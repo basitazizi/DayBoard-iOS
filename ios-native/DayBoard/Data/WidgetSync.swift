@@ -10,21 +10,21 @@ extension DataStore {
     func widgetSnapshot(now: Date = .now) -> WidgetSnapshot {
         let day = DayKey.key(now)
         let nowMinute = Self.minutes(of: now)
-        let items = agenda(on: day).map { widgetItem($0, on: day) }
+        let items = glanceAgenda(on: day).map { widgetItem($0, on: day) }
 
         // Work due in the next week, soonest first.
         var dueSoon: [WidgetSnapshot.Item] = []
         for offset in 1...7 where dueSoon.count < 5 {
             let key = DayKey.adding(offset, to: day)
             let label = offset == 1 ? "Tomorrow" : (DayKey.date(key)?.formatted(.dateTime.weekday(.abbreviated)) ?? key)
-            for entry in agenda(on: key) where entry.canComplete && !entry.done && dueSoon.count < 5 {
+            for entry in ownAgenda(on: key) where entry.canComplete && !entry.done && dueSoon.count < 5 {
                 var item = widgetItem(entry, on: key)
                 item.dayLabel = label
                 dueSoon.append(item)
             }
         }
 
-        let free = freeSlots(on: day, from: max(Self.roundUp(nowMinute + 15), 8 * 60), minLength: 30).first
+        let free = freeSlots(on: day, from: max(Self.roundUp(nowMinute + 15), 8 * 60), minLength: 30, agenda: glanceAgenda(on: day)).first
         let accent = liveTint(.accent)
         return WidgetSnapshot(day: day, items: items, dueSoon: dueSoon,
                               freeStart: free?.0, freeEnd: free?.1,
@@ -33,7 +33,7 @@ extension DataStore {
     }
 
     private func widgetItem(_ entry: AgendaEntry, on day: String) -> WidgetSnapshot.Item {
-        let tint = liveTint(entry.tone)
+        let tint = liveTint(entry)
         let start = entry.allDay ? nil : (entry.start ?? entry.due)
         return .init(id: liveID(entry, on: day), title: entry.title, time: entry.timeText, detail: entry.detail,
                      icon: entry.kind == .task ? "checklist" : entry.icon,
